@@ -177,7 +177,7 @@ module.exports = Object.freeze({
     'https://kingmd-v4-production-1e87d594.up.railway.app',
     'kingmd-v4-254.up.railway.app',
     'zippy-wonder-production-ac76d924.up.railway.app',
-    'kingmd-v4-production.up.railway.app','https://kingmd-v2.up.railway.app','kingmd-v4-254.up.railway.app',
+    'kingmd-v4-production.up.railway.app','https://kingmd-v2.up.railway.app','kingmd-v4-254.up.railway.app','kingmd-v4-2-production.up.railway.app',
   ].map(value => String(value || '').trim()).filter(Boolean)
     .map(value => (/^https?:\/\//i.test(value) ? value : 'https://' + value).replace(/\/+$/, '')))]
 });
