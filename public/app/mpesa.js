@@ -79,7 +79,7 @@
     return s;
   };
 
-  /* ───── Premium: KSh 100 for 1 month, KSh 200 for 2 months ───── */
+  /* ───── Premium: KSh 69 for 1 month, KSh 140 for 2 months ───── */
   EH.openPremPay = function (o) {
     o = o || {};
     var botNum = o.bot ? String(o.number || '').replace(/\D/g, '') : '';
@@ -88,7 +88,7 @@
     EH.api('/api/premium/pay-info').then(function (r) {
       var d = r.d || {};
       if (!r.ok || !d.success) { s.close(); EH.toast('Could not open payment — try again', 'er'); return; }
-      var month = Number(d.price || 100), max = Number(d.maxMonths || 2), symbol = d.symbol || 'KSh ';
+      var month = Number(d.price || 69), prices = d.prices || { 1: month, 2: 140 }, max = Number(d.maxMonths || 2), symbol = d.symbol || 'KSh ';
       var st = { months: 1, gift: !!botNum || !!o.another };
       var renew = function () { return !st.gift && !!d.premiumUntil && Date.parse(d.premiumUntil) > Date.now(); };
       box.innerHTML =
@@ -100,7 +100,7 @@
           return '<option value="' + esc(c.id) + '"' + (c.live ? '' : ' disabled') + '>' + c.flag + ' ' + esc(c.country) + (c.live ? ' — M-Pesa' : ' — Coming soon') + '</option>';
         }).join('') + '</select></label>' +
         '<div class="fld"><span>For how long</span><div class="seg" data-months>' + [1, 2].filter(function (n) { return n <= max; }).map(function (n) {
-          return '<button type="button" data-n="' + n + '" class="' + (n === 1 ? 'on' : '') + '">' + n + ' month' + (n === 1 ? '' : 's') + ' · ' + esc(symbol) + (month * n).toLocaleString() + '</button>';
+          return '<button type="button" data-n="' + n + '" class="' + (n === 1 ? 'on' : '') + '">' + n + ' month' + (n === 1 ? '' : 's') + ' · ' + esc(symbol) + Number(prices[n] || (month * n)).toLocaleString() + '</button>';
         }).join('') + '</div></div>' +
         '<div class="card" data-renew hidden style="margin-bottom:14px;font-size:13px;line-height:1.5"></div>' +
         '<div class="card" data-already hidden style="margin-bottom:14px;font-size:13px;line-height:1.5;border-color:rgba(245,180,23,.45)"></div>' +
@@ -114,7 +114,7 @@
       var firstLive = (d.options || []).filter(function (c) { return c.live; })[0];
       cty.value = (firstLive && firstLive.id) || 'KE';
       function ui() {
-        var g = st.gift, rn = renew(), n = st.months, total = month * n;
+        var g = st.gift, rn = renew(), n = st.months, total = Number(prices[n] || (month * n));
         $('[data-sub]', box).textContent = botNum ? 'Only +' + botNum + ' gets Premium. Your own account stays exactly as it is.'
           : g ? 'Their number gets Premium. Nothing changes on your account.'
             : rn ? 'You are Premium. Renewing adds more time after your current Premium ends.'

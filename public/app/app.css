@@ -438,7 +438,7 @@ html:root .bar .brand b{background:linear-gradient(90deg,#3b82f6,#22c55e,#facc15
 html,body{background:#06172d}
 #app{background-image:linear-gradient(145deg,rgba(3,17,39,.86),rgba(5,37,69,.76)),url('/img/sonic-liquid-glass.png');background-position:center;background-size:cover;background-repeat:no-repeat}
 .card,.grp,.sheet,.panel,.modal .mc{border-color:rgba(91,202,255,.24)}
-.btn:not(.alt),.btn.bp,.btn.bpu{background:linear-gradient(105deg,#ec4899 0%,#d946ef 48%,#38bdf8 100%);color:#fff;border-color:rgba(255,255,255,.2);box-shadow:0 7px 20px rgba(56,189,248,.18)}
+.btn:not(.alt):not(.ghost):not(.danger),.btn.bp,.btn.bpu{background:linear-gradient(105deg,#ec4899 0%,#db2777 100%);color:#fff;border-color:rgba(255,255,255,.2);box-shadow:0 7px 20px rgba(236,72,153,.22)}
 /* Seasonal sky effects are visible only while the existing Christmas theme is enabled. */
 #xm-sky-fx{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.7}
 #xm-sky-fx:before{content:'✦  ·  ✧      ★     ·    ✦       ·      ✧     ★';position:absolute;inset:4% 0 auto;width:100%;height:85%;color:#d9f6ff;font-size:clamp(13px,2.2vw,22px);letter-spacing:clamp(12px,5vw,48px);line-height:5.8;white-space:normal;text-shadow:0 0 9px #38bdf8,0 0 18px #60a5fa;animation:xmStars 4s ease-in-out infinite alternate}
