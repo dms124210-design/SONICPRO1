@@ -411,7 +411,11 @@ adminControls = {
   followers: { ...DEFAULT_ADMIN_CONTROLS.followers, ...(adminControls.followers || {}) },
   followerOrders: Array.isArray(adminControls.followerOrders) ? adminControls.followerOrders : []
 };
-function saveAdminControls() { saveJsonFile(ADMIN_CONTROLS_FILE, adminControls); }
+function saveAdminControls() {
+  saveJsonFile(ADMIN_CONTROLS_FILE, adminControls);
+  // Seasonal/session switches must survive refreshes and serverless instances.
+  persistSupabaseState('admin-controls', adminControls);
+}
 function dailyActionAllowed(account, kind) {
   if (isPremiumUser(account)) return { ok:true, used:0, limit:999 };
   const day=new Date().toISOString().slice(0,10), key=account.id+'|'+day;
@@ -1172,9 +1176,9 @@ function supportAnswer(message, history) {
   if (has('full', 'capacity', 'slots', 'server is full', 'no space'))
     return 'A “server is full” message usually means the selected bot server has reached its configured bot capacity. Check the admin server list, enabled status and slot capacity, then try an enabled server with free slots. If all servers are full, an administrator needs to add capacity or enable another bot server.';
   if (has('coin', 'coins', 'balance', '9999'))
-    return 'Your KH coin balance is on your profile. Coins cost KSh 2 each: 100 coins = KSh 200, 500 = KSh 900, 1,000 = KSh 1,700 and 5,000 = KSh 8,000, paid with M-Pesa. If the balance looks wrong, sign out and back in once, then refresh. If it is still incorrect, send your username and the displayed balance — never your password.';
+    return 'Your KH coin balance is on your profile. Coins cost KSh 2 each: 100 coins = KSh 40, 220 = KSh 69, 365 = KSh 140 and 550 = KSh 230, paid with M-Pesa. If the balance looks wrong, sign out and back in once, then refresh. If it is still incorrect, send your username and the displayed balance — never your password.';
   if (has('premium', 'payment', 'mpesa', 'm-pesa', 'upgrade', 'pay'))
-    return 'Premium is KSh 100 for 1 month or KSh 200 for 2 months. Tap Get Premium, enter the number with the country code (e.g. 254726476468), send the exact amount with M-Pesa to 254726476468, then type the M-Pesa transaction code from the SMS and tap "I have paid". The owner confirms it and Premium turns on. Keep the M-Pesa SMS — never share your M-Pesa PIN.';
+    return 'Premium is KSh 69 for 1 month or KSh 140 for 2 months. Tap Get Premium, enter the number with the country code (e.g. 254726476468), send the exact amount with M-Pesa to 254726476468, then type the M-Pesa transaction code from the SMS and tap "I have paid". The owner confirms it and Premium turns on. Keep the M-Pesa SMS — never share your M-Pesa PIN.';
   if (has('report', 'issue', 'error', 'failed', 'not working', 'bug'))
     return 'I can help troubleshoot that. Please tell me: 1) which page or button you used, 2) what you expected to happen, and 3) the exact error message you saw. You can also use Report an Issue to send the details and a screenshot to the administrator.';
   if (has('command', 'commands', 'menu', 'whatsapp bot'))
@@ -1196,7 +1200,7 @@ function aiSystemPrompt() {
   return [
     'You are ' + AI_DISPLAY_NAME + ', the friendly built-in assistant of the SONIC PRO web app and its WhatsApp bot platform.',
     'Help with the app, WhatsApp pairing and QR linking, bot deployment, connection troubleshooting, accounts, SN$ coins, Premium, gifts, profile pictures and covers, the community chat, and reports.',
-    'Facts you can rely on: Premium costs KSh 100 for 1 month and KSh 200 for 2 months and is paid with M-Pesa to ' + (APP_CONFIG.OWNER_MPESA_NUMBER || '254726476468') + '. M-Pesa is live for Kenya; other countries are coming soon. Coins: 100 coins = KSh 200, and 1 coin costs KSh 2. Kenyan numbers use the country code 254 without the leading 0.',
+    'Facts you can rely on: Premium costs KSh 69 for 1 month and KSh 140 for 2 months and is paid with M-Pesa to ' + (APP_CONFIG.OWNER_MPESA_NUMBER || '254726476468') + '. M-Pesa is live for Kenya; other countries are coming soon. Coin packages: 100 = KSh 40, 220 = KSh 69, 365 = KSh 140 and 550 = KSh 230. Kenyan numbers use the country code 254 without the leading 0.',
     'You may chat casually, tell clean jokes and be warm, but never claim to be human. Keep answers short (under 100 words) and useful.',
     'Never invent live account data, payment status or bot status, and never ask for passwords, API keys, M-Pesa PINs or pairing codes. If unsure, say so and ask a short question.'
   ].join(' ');
@@ -3600,14 +3604,15 @@ if (!Array.isArray(payments)) payments = [];
 
 const OWNER_MPESA_NUMBER = String(APP_CONFIG.OWNER_MPESA_NUMBER || '').trim();
 const MPESA_CONF = APP_CONFIG.MPESA || {};
-const PREMIUM_PRICE = Math.max(1, Number(APP_CONFIG.PREMIUM_PRICE_KSH) || 100);
+const PREMIUM_PRICE = Math.max(1, Number(APP_CONFIG.PREMIUM_PRICE_KSH) || 69);
+const PREMIUM_TWO_MONTH_PRICE = Math.max(1, Number(APP_CONFIG.PREMIUM_PRICE_TWO_MONTHS_KSH) || 140);
 const PREMIUM_MAX_MONTHS = Math.max(1, Number(APP_CONFIG.PREMIUM_MAX_MONTHS) || 2);
 const PREMIUM_SYMBOL = String(APP_CONFIG.PREMIUM_SYMBOL || 'KSh ');
 const COIN_RATE = Math.max(1, Number(APP_CONFIG.COIN_RATE_KSH) || 2);
 const COIN_MIN = Math.max(1, Number(APP_CONFIG.COIN_MIN) || 5);
 const COIN_PACKS = APP_CONFIG.COIN_PACKS || {
-  '100': { coins: 100, ksh: 200 }, '500': { coins: 500, ksh: 900 },
-  '1000': { coins: 1000, ksh: 1700 }, '5000': { coins: 5000, ksh: 8000 }
+  '100': { coins: 100, ksh: 40 }, '220': { coins: 220, ksh: 69 },
+  '365': { coins: 365, ksh: 140 }, '550': { coins: 550, ksh: 230 }
 };
 const LIVE_COUNTRIES = Array.isArray(APP_CONFIG.PAYMENTS_LIVE_COUNTRIES) ? APP_CONFIG.PAYMENTS_LIVE_COUNTRIES : ['KE'];
 
@@ -3833,7 +3838,7 @@ app.get('/api/premium/pay-info', requireUser, (req, res) => {
     success: true, number: req.account.boundNumber || req.account.phone || '',
     premiumUntil: req.account.premiumUntil || req.account.proPlanUntil || null,
     paymentsOff: !!adminControls.paymentsOff, maxMonths: PREMIUM_MAX_MONTHS,
-    price: PREMIUM_PRICE, symbol: PREMIUM_SYMBOL, paymentMethod: 'M-Pesa', mpesaNumber: OWNER_MPESA_NUMBER,
+    price: PREMIUM_PRICE, prices: { 1: PREMIUM_PRICE, 2: PREMIUM_TWO_MONTH_PRICE }, symbol: PREMIUM_SYMBOL, paymentMethod: 'M-Pesa', mpesaNumber: OWNER_MPESA_NUMBER,
     options: WORLD_COUNTRIES
   });
 });
@@ -3918,7 +3923,7 @@ app.post('/api/premium/pay/initiate', requireUser, async (req, res) => {
   const clean = paymentNumber(body.number || req.account.phone || '');
   if (!/^254\d{9}$/.test(clean)) return res.json({ success: false, error: 'Enter a Kenyan number with the country code, e.g. 254726476468.' });
   const months = Math.min(PREMIUM_MAX_MONTHS, Math.max(1, Number(body.months || 1)));
-  const amount = months * PREMIUM_PRICE;
+  const amount = months === 2 ? PREMIUM_TWO_MONTH_PRICE : PREMIUM_PRICE;
   const p = createPayment(req.account, {
     amount, coins: 0, kind: 'premium', months, phone: clean,
     bind: body.bind !== false,

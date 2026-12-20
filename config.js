@@ -31,7 +31,8 @@ function firstNumber() {
   return 0;
 }
 
-const PREMIUM_PRICE_PER_MONTH = firstNumber(process.env.PREMIUM_PRICE_KSH, local.PREMIUM_PRICE_KSH, 100);
+const PREMIUM_PRICE_PER_MONTH = firstNumber(process.env.PREMIUM_PRICE_KSH, local.PREMIUM_PRICE_KSH, 69);
+const PREMIUM_PRICE_TWO_MONTHS = firstNumber(process.env.PREMIUM_PRICE_TWO_MONTHS_KSH, local.PREMIUM_PRICE_TWO_MONTHS_KSH, 140);
 const COIN_RATE_PER_COIN = firstNumber(process.env.COIN_RATE_KSH, local.COIN_RATE_KSH, 2);
 
 // Supabase credentials. Set all three values in Vercel Environment Variables.
@@ -133,17 +134,18 @@ module.exports = Object.freeze({
   // -------------------------------------------------------------------------
   // PREMIUM + COINS (displayed and charged in Kenyan Shillings)
   // -------------------------------------------------------------------------
-  PREMIUM_PRICE_KSH: PREMIUM_PRICE_PER_MONTH,   // 1 month = KSh 100
+  PREMIUM_PRICE_KSH: PREMIUM_PRICE_PER_MONTH,   // 1 month = KSh 69
+  PREMIUM_PRICE_TWO_MONTHS_KSH: PREMIUM_PRICE_TWO_MONTHS, // 2 months = KSh 140
   PREMIUM_MAX_MONTHS: 2,                        // 2 months = KSh 200
   PREMIUM_CURRENCY: 'KES',
   PREMIUM_SYMBOL: 'KSh ',
-  COIN_RATE_KSH: COIN_RATE_PER_COIN,            // KSh 2 per coin
+  COIN_RATE_KSH: COIN_RATE_PER_COIN,            // Custom coin amount rate
   COIN_MIN: 5,
   COIN_PACKS: {
-    '100': { coins: 100, ksh: 200 },
-    '500': { coins: 500, ksh: 900 },
-    '1000': { coins: 1000, ksh: 1700 },
-    '5000': { coins: 5000, ksh: 8000 }
+    '100': { coins: 100, ksh: 40 },
+    '220': { coins: 220, ksh: 69 },
+    '365': { coins: 365, ksh: 140 },
+    '550': { coins: 550, ksh: 230 }
   },
 
   // -------------------------------------------------------------------------
