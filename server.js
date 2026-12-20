@@ -891,7 +891,7 @@ app.use(async (req, res, next) => {
     console.error('[Supabase] State load failed:', error.message || error);
     // Authentication must not continue against an empty per-instance cache on
     // Vercel: doing so can create duplicate users or reject valid existing users.
-    if (/^\/api\/auth\/(register|login|check-email)/.test(req.path) && (process.env.VERCEL || process.env.NETLIFY)) {
+    if (/^(?:\/api)?\/auth\/(?:email\/)?(?:register|login|check-email)$/.test(req.path) && (process.env.VERCEL || process.env.NETLIFY)) {
       return res.status(503).json({ success: false, error: 'Account storage is temporarily unavailable: ' + safeSupabaseErrorText(error) + '. Check SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in Vercel, and run database/app_state.sql in that same Supabase project.', databaseError: safeSupabaseErrorText(error) });
     }
     next();
@@ -1652,7 +1652,7 @@ app.get('/api/health', (req, res) => res.json({ status: 'ok', service: 'SONIC PR
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'SONIC PRO' }));
 
 // ===== AUTH =====
-app.post('/api/auth/register', async (req, res) => {
+app.post(['/api/auth/register', '/api/auth/email/register', '/auth/email/register'], async (req, res) => {
   try {
     const checked = AUTHOR.validateRegistration(req.body || {});
     if (!checked.ok) return res.status(400).json({ success: false, error: checked.error });
@@ -1714,7 +1714,7 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post(['/api/auth/login', '/api/auth/email/login', '/auth/email/login'], async (req, res) => {
   if ((process.env.VERCEL || process.env.NETLIFY) && !supabase) {
     return res.status(503).json({ success: false, error: 'Account storage is not configured on this deployment. Please contact the administrator.' });
   }
@@ -4508,7 +4508,7 @@ function hasRedeemedGiftCode(account) {
   if (account?.hasRedeemedGiftCode) return true;
   return (redeemCodes || []).some(code => Array.isArray(code.usedBy) && code.usedBy.includes(account?.id));
 }
-app.get('/api/gifts/leaderboard', requireUser, (req,res) => {
+app.get('/api/gifts/leaderboard', (req,res) => {
   const period = String(req.query.period || 'daily').toLowerCase() === 'weekly' ? 'weekly' : 'daily';
   const allRows = giftLeaderboard(period).map(r => {
     const u = users.find(x => String(x.id) === String(r.userId));
@@ -5107,6 +5107,7 @@ app.get('/api/ann/posts', async (req, res) => {
           if (match) {
             const mime = match[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg');
             const bytes = Buffer.from(match[2], 'base64'), key = 'posts/' + post.id + '.' + ext;
+            await ensureAnnouncementMediaBucket();
             const up = await supabase.storage.from('announcement-media').upload(key, bytes, { contentType: mime, upsert: true, cacheControl: '31536000' });
             if (!up.error) { post.photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; post.photo = ''; post.version = Number(post.version || 1) + 1; post.updatedAt = new Date().toISOString(); saveV12(); }
           }
@@ -5117,6 +5118,27 @@ app.get('/api/ann/posts', async (req, res) => {
   res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
   res.json({ success: true, changed: true, canPost: annCanPost(me), posts: page.map(p => annUiView(p, me)), more: rows.length > page.length, latestId: latest && latest.id || null, latestVersion: latest ? Number(latest.version || 1) : 0 });
 });
+let announcementBucketReady = false;
+let announcementBucketPromise = null;
+async function ensureAnnouncementMediaBucket() {
+  if (!supabase) throw new Error('Supabase server key is not configured.');
+  if (announcementBucketReady) return true;
+  if (announcementBucketPromise) return announcementBucketPromise;
+  announcementBucketPromise = (async () => {
+    const listed = await supabase.storage.listBuckets();
+    if (listed.error) throw listed.error;
+    const exists = (listed.data || []).some(bucket => bucket && bucket.name === 'announcement-media');
+    if (!exists) {
+      const created = await supabase.storage.createBucket('announcement-media', { public: true, fileSizeLimit: '5MB', allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] });
+      // A concurrent request may have created it after listBuckets().
+      if (created.error && !/already exists|duplicate|409/i.test(String(created.error.message || created.error))) throw created.error;
+    }
+    announcementBucketReady = true;
+    return true;
+  })().finally(() => { announcementBucketPromise = null; });
+  return announcementBucketPromise;
+}
+
 app.post('/api/admin/ann', requireUser, requireAnnouncementAdmin, async (req, res) => {
   const b = req.body || {}, text = String(b.text || '').trim().slice(0, 4000), image = String(b.image || '');
   if (!text && !image) return res.status(400).json({ success: false, error: 'Write an announcement or add a picture.' });
@@ -5126,7 +5148,7 @@ app.post('/api/admin/ann', requireUser, requireAnnouncementAdmin, async (req, re
   let photoUrl = '';
   if (image) {
     if (!supabase) return res.status(503).json({ success: false, error: 'Announcement images require the Supabase announcement-media Storage bucket.' });
-    try { const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(image); if (!m) throw new Error('Invalid image data'); const mime = m[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg'), key = 'posts/' + id + '.' + ext; const up = await supabase.storage.from('announcement-media').upload(key, Buffer.from(m[2], 'base64'), { contentType: mime, upsert: true, cacheControl: '31536000' }); if (up.error) throw up.error; photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; } catch (e) { return res.status(502).json({ success: false, error: 'Could not upload announcement image to Supabase Storage: ' + String(e.message || e).slice(0,160) }); }
+    try { const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(image); if (!m) throw new Error('Invalid image data'); const mime = m[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg'), key = 'posts/' + id + '.' + ext; await ensureAnnouncementMediaBucket(); const up = await supabase.storage.from('announcement-media').upload(key, Buffer.from(m[2], 'base64'), { contentType: mime, upsert: true, cacheControl: '31536000' }); if (up.error) throw up.error; photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; } catch (e) { return res.status(502).json({ success: false, error: 'Could not upload announcement image to Supabase Storage: ' + String(e.message || e).slice(0,160) }); }
   }
   const p = { id, version: 1, updatedAt: new Date().toISOString(), authorId: String(req.account.id), authorEmail: String(req.account.email || '').toLowerCase(), authorUsername: req.account.username || req.account.name || '', authorSnapshot: { id: String(req.account.id), email: String(req.account.email || '').toLowerCase(), username: req.account.username || req.account.name || 'KING MD' }, text, photo: '', photoUrl, imgW: Number(b.imgW)||0, imgH: Number(b.imgH)||0,
     commentsOn: b.commentsOn !== false, createdAt: new Date().toISOString(), editedAt: null, likes: [], reposts: [], comments: [], views: 0 };
