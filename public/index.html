@@ -3083,6 +3083,34 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 })();
 </script>
 <script src="/js/botsite.js?v=78f48076ed" defer></script>
+
+<style id="pair-mode-selection-fix">
+/* Pair/QR selector: exactly one selected pink button; the other stays dark. */
+#pairModeRow .pair-mode-btn,
+#pairModeRow .pair-mode-btn:hover,
+#pairModeRow .pair-mode-btn:focus,
+#pairModeRow .pair-mode-btn:active {
+  transition: background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+#pairModeRow .pair-mode-btn.is-selected,
+#pairModeRow .pair-mode-btn.is-selected:hover,
+#pairModeRow .pair-mode-btn.is-selected:focus {
+  background: linear-gradient(135deg, #ff657f 0%, #ff2494 100%) !important;
+  color: #fff !important;
+  border: 1px solid #ff4b9a !important;
+  box-shadow: 0 4px 0 rgba(157, 22, 103, .55), 0 8px 18px rgba(255, 36, 148, .22) !important;
+}
+#pairModeRow .pair-mode-btn:not(.is-selected),
+#pairModeRow .pair-mode-btn:not(.is-selected):hover,
+#pairModeRow .pair-mode-btn:not(.is-selected):focus {
+  background: linear-gradient(135deg, #211b2b 0%, #302536 100%) !important;
+  color: #f2edf5 !important;
+  border: 1px solid rgba(255,255,255,.09) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 3px 0 rgba(0,0,0,.28) !important;
+}
+#pairModeRow .pair-mode-btn:not(.is-selected):active { transform: translateY(1px); }
+</style>
+
 </head>
 <body data-season="christmas"><script>try{var b=document.body,l=localStorage;b.setAttribute('data-accent',l.getItem('eh_accent')||'pink');b.setAttribute('data-theme',l.getItem('eh_theme')==='light'?'light':'dark');window.__EH_SEASON="christmas";l.setItem('eh_season',window.__EH_SEASON)}catch(e){}</script>
 <!--==========================================-->
@@ -3247,8 +3275,8 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
       <div id="pairModeRow" style="border-bottom:1px solid var(--bd);padding:0 0 .9rem;margin:0 0 1rem">
         <div style="font-size:.74rem;color:var(--t2);margin-bottom:.5rem;text-align:center">Choose how to link your bot</div>
         <div style="display:flex;gap:.5rem">
-          <button type="button" class="btn bp" id="pmCode" style="flex:1;padding:.5rem;font-size:.82rem" onclick="A.setPairMode('code')"><i class="fas fa-key"></i> Pair code</button>
-          <button type="button" class="btn bs" id="pmQr" style="flex:1;padding:.5rem;font-size:.82rem" onclick="A.setPairMode('qr')"><i class="fas fa-qrcode"></i> QR code</button>
+          <button type="button" class="btn bp pair-mode-btn is-selected" id="pmCode" aria-pressed="true" style="flex:1;padding:.5rem;font-size:.82rem" onclick="A.setPairMode('code')"><i class="fas fa-key"></i> Pair code</button>
+          <button type="button" class="btn bs pair-mode-btn" id="pmQr" aria-pressed="false" style="flex:1;padding:.5rem;font-size:.82rem" onclick="A.setPairMode('qr')"><i class="fas fa-qrcode"></i> QR code</button>
         </div>
       </div>
       <form id="pairForm" novalidate>
@@ -10768,8 +10796,14 @@ const A = {
     this.pairMode = m === 'qr' ? 'qr' : 'code';
     { const pf = document.getElementById('phoneIn'), fg = pf && pf.closest('.fg'); if (fg) fg.style.display = this.pairMode === 'qr' ? 'none' : ''; }
     { const ar = document.getElementById('qrAltchaRow'); if (ar) ar.style.display = this.pairMode === 'qr' ? '' : 'none'; if (this.pairMode === 'qr') this._altchaLoad(); }
-    document.getElementById('pmCode').className = 'btn ' + (this.pairMode === 'code' ? 'bp' : 'bs');
-    document.getElementById('pmQr').className = 'btn ' + (this.pairMode === 'qr' ? 'bp' : 'bs');
+    const codeBtn = document.getElementById('pmCode'), qrBtn = document.getElementById('pmQr');
+    if (codeBtn && qrBtn) {
+      const codeSelected = this.pairMode === 'code';
+      codeBtn.className = 'btn pair-mode-btn' + (codeSelected ? ' bp is-selected' : ' bs');
+      qrBtn.className = 'btn pair-mode-btn' + (!codeSelected ? ' bp is-selected' : ' bs');
+      codeBtn.setAttribute('aria-pressed', String(codeSelected));
+      qrBtn.setAttribute('aria-pressed', String(!codeSelected));
+    }
     const b = document.getElementById('pairBtn'); if (b && !this.submitting) b.innerHTML = this._pairBtnLabel();
   },
   //==========================================
