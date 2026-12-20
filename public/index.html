@@ -5287,18 +5287,7 @@ const A = {
   //==========================================
   // accentColor
   //==========================================
-  accentColor: (() => {
-    // One-time cleanup: a brief default-color bug wrote 'blue' into every
-    // visitor's storage even though nobody picked it. Wipe that stale value
-    // once so the real pink default takes over; a real future choice still
-    // persists normally through 'eh_accent' after this runs.
-    if (!localStorage.getItem('eh_accent_v2')) {
-      localStorage.setItem('eh_accent_v2', '1');
-      localStorage.removeItem('eh_accent');
-    }
-    if (!localStorage.getItem('eh_accent_v3')) { if (!localStorage.getItem('eh_accent') || localStorage.getItem('eh_accent') === 'pink') localStorage.setItem('eh_accent', 'blue'); localStorage.setItem('eh_accent_v3', '1'); }
-    return localStorage.getItem('eh_accent') || 'blue';
-  })(),
+  accentColor: 'blue', // SONIC PRO keeps the main interface blue/cyan for guests and signed-in users.
   //==========================================
   // submitting
   //==========================================
@@ -7577,12 +7566,12 @@ const A = {
   // _applyAccent()
   //==========================================
   _applyAccent(color) {
-    if (!this.ACCENT_COLORS.includes(color)) color = 'blue';
-    // Aurora and Gold are for Premium accounts only — without premium it falls back to the normal look.
-    if (this.PREMIUM_ACCENTS.includes(color) && !(this.user && this.user.isPremium)) color = 'blue';
+    // The main SONIC PRO interface is the same blue/cyan theme for every visitor.
+    // Pink is reserved for primary action buttons in the stylesheet.
+    color = 'blue';
     this.accentColor = color;
     document.body.setAttribute('data-accent', color);
-    localStorage.setItem('eh_accent', color);
+    try { localStorage.setItem('eh_accent', 'blue'); } catch (_) {}
     this._syncThemeColor();
   },
   //==========================================
@@ -10514,7 +10503,7 @@ const A = {
   if (!this._pairToken) await this._fetchPairToken();
 
   let cfToken = null;
-  if (this.turnstileSiteKey) {
+  if (this.turnstileSiteKey && this.pairMode !== 'qr') {
     const b0 = document.getElementById('pairBtn');
     if (!(this._cf.pairVerifyBox && this._cf.pairVerifyBox.token)) { b0.innerHTML = '<div class="sp"></div> Verifying...'; b0.disabled = true; }
     this.submitting = true;
@@ -10545,10 +10534,13 @@ const A = {
     if (!_alt) { clearInterval(pi); document.getElementById('pairBar').style.display = 'none'; this.submitting = false; btn.disabled = false; btn.innerHTML = this._pairBtnLabel(); this.toast('Tick “I’m not a robot” first', 'er'); return; }
   }
   try {
-    const res = await fetch('/request-pairing', {
+    const isQrRequest = this.pairMode === 'qr';
+    const res = await fetch(isQrRequest ? '/request-qr' : '/request-pairing', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(this.token ? { 'x-auth-token': this.token } : {}) },
-      body: JSON.stringify({ confirmReplace: this._confirmReplace ? true : undefined, phoneNumber: phone, deviceId: this._devId(), username: this.user?.username || null, pairToken: this._pairToken, cfToken, ...(this.pairMode === 'qr' ? { mode: 'qr', altcha: _alt } : {}) }),
+      body: JSON.stringify(isQrRequest
+        ? { deviceId: this._devId(), pairToken: this._pairToken, altcha: _alt }
+        : { confirmReplace: this._confirmReplace ? true : undefined, phoneNumber: phone, deviceId: this._devId(), username: this.user?.username || null, pairToken: this._pairToken, cfToken }),
     });
     const data = await res.json();
     // Token is single-use — line up a fresh one for the next attempt
@@ -10775,7 +10767,7 @@ const A = {
     this._qrStop();
     document.getElementById('pairResult').style.display = 'none';
     const box = document.getElementById('qrResult'), img = document.getElementById('qrImg'), note = document.getElementById('qrNote');
-    img.src = data.qr; img.style.opacity = '1'; box.style.display = 'block';
+    img.src = data.qrImage || data.qr; img.style.opacity = '1'; box.style.display = 'block';
     const end = Date.now() + Math.min(30000, data.expiresInMs || 30000);
     const q = { phone, token: data.qrToken, stop: false };
     this._qr = q;
@@ -10784,7 +10776,7 @@ const A = {
     const poll = async () => {
       if (q.stop) return;
       try {
-        const r = await fetch('/api/pair-qr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qrToken: q.token }) });
+        const r = await fetch('/request-qr-status?qrToken=' + encodeURIComponent(q.token), { cache: 'no-store' });
         const d = await r.json();
         if (q.stop) return;
         if (d.frozen) { this._qrStop(); img.style.opacity = '.3'; note.innerHTML = `<b style="color:#f87171">Your number has been banned by an admin from deploying this bot.</b>${d.reason ? `<br><b>Reason:</b> ${this._esc(d.reason)}` : ''}<br>To resolve this, contact the admin on Telegram: <a href="https://sonicpro-com.vercel.app/" target="_blank" rel="noopener">SONIC PRO Support</a>`; return; }
@@ -10804,7 +10796,7 @@ const A = {
         }
         if (d.wrongNumber) { this._qrStop(); img.style.opacity = '.3'; note.innerHTML = '<b style="color:#f87171">That QR was scanned with a different WhatsApp number. Scan it with the WhatsApp of the number you typed — generate a new one.</b>'; return; }
         if (d.expired || Date.now() > end + 3000) { this._qrStop(); img.style.opacity = '.3'; note.innerHTML = '<b style="color:#f59e0b">QR code expired. Please generate a new one.</b>'; return; }
-        if (d.qr) img.src = d.qr;
+        if (d.qrImage || d.qr) img.src = d.qrImage || d.qr;
       } catch (_) {}
       q.t2 = setTimeout(poll, 3000);
     };
@@ -11458,7 +11450,7 @@ const A = {
           if (this.user.needsUsername) this._askUsername();
           this._afterLoginUpgrade();
           this._herokuSoonAlert();
-          if (this.user.accentColor) this._applyAccent(this.user.accentColor);
+          this._applyAccent('blue');
           this._syncPremiumUI();
           this._updateMenu();
           this.updateCoinBalance();
