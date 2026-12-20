@@ -442,8 +442,8 @@ textarea.fi{resize:vertical;min-height:75px}
 .bi-ring::after{content:"";position:absolute;inset:-12px;border-radius:50%;border:2px solid currentColor;opacity:0;animation:biRing 1.5s ease-out infinite}
 @keyframes biRing{0%{transform:scale(.6);opacity:.55}100%{transform:scale(1.35);opacity:0}}
 .badge-click{cursor:pointer;display:inline-flex;align-items:center}
-.pbadge{position:relative;display:inline-block;width:calc(var(--bs,15px)*1.22);height:calc(var(--bs,15px)*1.26);vertical-align:-.32em;flex:none;margin:0 .1rem;background-image:url(/img/pb/premium-a.png?v=2);-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;background-position:center;background-size:contain;background-repeat:no-repeat}
-.pbadge.big{background-image:url(/img/pb/premium.png?v=2)}
+.pbadge{position:relative;display:inline-block;width:calc(var(--bs,15px)*1.22);height:calc(var(--bs,15px)*1.26);vertical-align:-.32em;flex:none;margin:0 .1rem;background-image:url(/img/pb/premium-a.png?v=3);-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;background-position:center;background-size:contain;background-repeat:no-repeat}
+.pbadge.big{background-image:url(/img/pb/premium.png?v=3)}
 .b-gold{background:rgba(245,180,23,.12);color:#f5b417;border:1px solid rgba(245,180,23,.4)}
 .b-blue{background:rgba(29,155,240,.12);color:#1d9bf0;border:1px solid rgba(29,155,240,.4)}
 /*==========================================
@@ -13767,16 +13767,25 @@ const A = {
   //==========================================
   async annLoad(fresh) {
     const S = this._ann || (this._ann = { posts: [], more: false, canPost: false, jump: '' }); if (S.busy) return; S.busy = true;
+    const cacheKey = 'sonic_announcements_cache_v2';
+    const readCache = () => { try { return JSON.parse(localStorage.getItem(cacheKey) || 'null'); } catch (_) { return null; } };
+    const writeCache = () => { try { const latest = S.posts[0] || null; localStorage.setItem(cacheKey, JSON.stringify({ posts: S.posts.slice(0, 20), latestId: latest && latest.id || '', latestVersion: latest && Number(latest.version || 1) || 0, savedAt: Date.now() })); } catch (_) {} };
+    if (fresh && !S.posts.length) { const c = readCache(); if (c && Array.isArray(c.posts)) { S.posts = c.posts; S.canPost = !!S.canPost; S.more = true; this._annCompose(); this.annPaint(); } }
+    const cached = readCache(), latestId = cached && cached.latestId || (S.posts[0] && S.posts[0].id) || '', latestVersion = cached && Number(cached.latestVersion || 0) || 0;
     const last = !fresh && S.posts.length ? S.posts[S.posts.length - 1].id : '';
     try {
-      const d = await (await fetch('/api/ann/posts' + (last ? '?before=' + last : ''), { headers: this._annHdr(), cache: 'no-store' })).json();
+      const query = last ? '?before=' + encodeURIComponent(last) : (latestId ? '?sinceId=' + encodeURIComponent(latestId) + '&sinceVersion=' + latestVersion : '');
+      const d = await (await fetch('/api/ann/posts' + query, { headers: this._annHdr(), cache: 'default' })).json();
       if (!d.success) throw 0;
       S.canPost = !!d.canPost; S.more = !!d.more;
-      S.posts = fresh ? d.posts : S.posts.concat(d.posts.filter(p => !S.posts.some(q => q.id === p.id)));
+      if (d.changed !== false) {
+        if (fresh) S.posts = (d.posts || []).concat(S.posts.filter(p => !(d.posts || []).some(q => q.id === p.id)));
+        else S.posts = S.posts.concat((d.posts || []).filter(p => !S.posts.some(q => q.id === p.id)));
+        writeCache(); this.annPaint();
+      }
       if (fresh) this._annCompose();
-      this.annPaint();
       if (fresh) this.annSeen();
-    } catch (_) { if (fresh) document.getElementById('annFeed').innerHTML = '<div class="card" style="text-align:center;color:var(--t2)">Could not load the announcements. Check your connection and try again.</div>'; }
+    } catch (_) { if (fresh && !S.posts.length) document.getElementById('annFeed').innerHTML = '<div class="card" style="text-align:center;color:var(--t2)">Could not load the announcements. Check your connection and try again.</div>'; }
     S.busy = false;
   },
   //==========================================
@@ -13822,6 +13831,7 @@ const A = {
   annPaint() {
     const S = this._ann, feed = document.getElementById('annFeed'); if (!S || !feed) return;
     feed.innerHTML = S.posts.length ? S.posts.map(p => this._annCard(p)).join('') : '<div class="card" style="text-align:center"><div style="font-size:2rem">📣</div><b style="color:var(--t0)">No announcements yet</b><div style="color:var(--t2);font-size:.85rem;margin-top:.3rem">New updates from the team will show here.</div></div>';
+    if (this.token) S.posts.forEach(p => { try { const k = 'sonic_ann_viewed_v1', seen = JSON.parse(localStorage.getItem(k) || '{}'); if (!seen[p.id]) { seen[p.id] = 1; localStorage.setItem(k, JSON.stringify(seen)); fetch('/api/ann/posts/' + encodeURIComponent(p.id) + '/view', { method: 'POST', headers: { 'x-auth-token': this.token } }).catch(() => {}); } } catch (_) {} });
     document.getElementById('annMore').innerHTML = S.more ? '<button class="btn bs" style="width:100%" onclick="A.annLoad(false)">Show older posts</button>' : '';
     if (S.jump) {
       const el = feed.querySelector(`[data-aid="${S.jump}"]`);
@@ -14018,7 +14028,7 @@ const A = {
   async annUnread() {
     try {
       let since = 0; try { since = +(localStorage.getItem('eh_ann_seen') || 0); } catch (_) {}
-      const d = await (await fetch('/api/ann/unread' + (this.token ? '' : '?since=' + since), { headers: this._annHdr(), cache: 'no-store' })).json();
+      const d = await (await fetch('/api/ann/unread?since=' + since, { headers: this._annHdr(), cache: 'default' })).json();
       if (d.success) this._annBadge(this.currentPage === 'announcements' ? 0 : +d.count || 0);
     } catch (_) {}
   },
