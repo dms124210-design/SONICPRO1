@@ -2960,6 +2960,19 @@ body[data-theme=light] .eh-track{background:#e6e8f2;border-color:#d4d6e5;box-sha
 .pc2-div:before,.pc2-div:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(245,180,23,.6),transparent)}
 .pc2-li{display:flex;gap:.55rem;align-items:flex-start;font-size:.86rem;line-height:1.4;margin-top:.45rem}
 .pc2-li i{color:#f5b417;margin-top:.15rem}
+
+/* SONIC PRO button-only pink accent: preserve the dark blue surfaces and text palette. */
+.btn:not(.alt):not(.ghost):not(.danger),.bp,.bpu,.btn-primary{
+  background:linear-gradient(105deg,#ec4899 0%,#db2777 100%)!important;
+  border-color:rgba(255,255,255,.2)!important;
+  color:#fff!important;
+  box-shadow:0 7px 20px rgba(236,72,153,.22)!important;
+}
+button.on{
+  background:linear-gradient(105deg,#ec4899 0%,#db2777 100%)!important;
+  border-color:#f472b6!important;color:#fff!important;
+  box-shadow:0 5px 14px rgba(236,72,153,.22)!important;
+}
 </style>
 <style id="admAppCss">
 /*==========================================
