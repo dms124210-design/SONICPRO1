@@ -58,7 +58,7 @@ async function hydrateSupabaseState(force = false) {
   if (!force && Date.now() - supabaseHydrateAt < 1500) return;
   if (supabaseHydratePromise) return supabaseHydratePromise;
   supabaseHydratePromise = (async () => {
-    const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count'];
+    const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events'];
     let { data, error } = await supabase.from(SUPABASE_STATE_TABLE).select('key,value').in('key', keys);
     // Some PostgREST versions reject a large encoded IN filter. Retry with a
     // plain table read (the shared state table is deliberately small) before
@@ -81,7 +81,7 @@ async function hydrateSupabaseState(force = false) {
       reacts: (typeof channelReacts !== 'undefined' ? channelReacts : []),
       'auto-react': (typeof autoReactData !== 'undefined' ? autoReactData : {}),
       'managebot-settings': (typeof manageBotSettings !== 'undefined' ? manageBotSettings : {}),
-      'hold-numbers': (typeof holdNumbers !== 'undefined' ? holdNumbers : []), 'deployment-count': (typeof lifetimeDeploymentCount !== 'undefined' ? lifetimeDeploymentCount : 0) };
+      'hold-numbers': (typeof holdNumbers !== 'undefined' ? holdNumbers : []), 'deployment-count': (typeof lifetimeDeploymentCount !== 'undefined' ? lifetimeDeploymentCount : 0), 'deployment-events': (typeof deploymentEvents !== 'undefined' ? deploymentEvents : []) };
     for (const key of keys) {
       if (Object.prototype.hasOwnProperty.call(state, key)) continue;
       // Never create an empty cloud users row when this host has no local cache.
@@ -132,6 +132,15 @@ async function hydrateSupabaseState(force = false) {
     // From this point on, normal save functions may safely write cloud state.
     supabaseStateReady = true;
     supabaseUsersReady = true;
+    if (Array.isArray(state['deployment-events'])) {
+      const mergedEvents = new Map();
+      for (const event of [...deploymentEvents, ...state['deployment-events']]) {
+        const at = event && new Date(event.at);
+        if (at && Number.isFinite(at.getTime())) mergedEvents.set(at.toISOString(), { at: at.toISOString() });
+      }
+      deploymentEvents = Array.from(mergedEvents.values()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      saveDeploymentEvents();
+    }
     const cloudDeployCount = Number(state['deployment-count']);
     const safeDeployCount = Math.max(Number(lifetimeDeploymentCount) || 0, Number.isFinite(cloudDeployCount) ? cloudDeployCount : 0, uniqueBotsSafeCount());
     if (safeDeployCount !== Number(lifetimeDeploymentCount) || !Number.isFinite(cloudDeployCount)) { lifetimeDeploymentCount = safeDeployCount; saveLifetimeDeploymentCount(); }
@@ -429,10 +438,39 @@ function normalizePhone(p) {
 let botRecords = loadJsonFile(BOTS_FILE, []);
 if (!Array.isArray(botRecords)) botRecords = [];
 const DEPLOY_COUNT_FILE = path.join(DATA_DIR, 'deployment-count.json');
+const DEPLOY_EVENTS_FILE = path.join(DATA_DIR, 'deployment-events.json');
 let lifetimeDeploymentCount = Math.max(uniqueBotsSafeCount(), Number(loadJsonFile(DEPLOY_COUNT_FILE, 0)) || 0);
 function uniqueBotsSafeCount() { const seen = new Set(); for (const b of botRecords) { const n = normalizePhone(b && b.number); if (n) seen.add(n); } return seen.size; }
+// Keep deployment events separately from live bot records. Removing/unlinking a bot
+// must not make the public today/month counters go backwards.
+let deploymentEvents = loadJsonFile(DEPLOY_EVENTS_FILE, null);
+if (!Array.isArray(deploymentEvents)) {
+  deploymentEvents = botRecords.map(b => b && (b.createdAt || b.updatedAt)).filter(Boolean)
+    .map(at => ({ at: new Date(at).toISOString() })).filter(x => Number.isFinite(Date.parse(x.at)));
+  try { fs.writeFileSync(DEPLOY_EVENTS_FILE, JSON.stringify(deploymentEvents, null, 2)); } catch (_) {}
+}
+function saveDeploymentEvents() {
+  try { fs.writeFileSync(DEPLOY_EVENTS_FILE, JSON.stringify(deploymentEvents, null, 2)); } catch (_) {}
+  if (supabase) persistSupabaseState('deployment-events', deploymentEvents);
+}
+function localDeploymentParts(value) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(value));
+  const out = {};
+  for (const part of parts) if (part.type !== 'literal') out[part.type] = part.value;
+  return out;
+}
 function saveLifetimeDeploymentCount() { saveJsonFile(DEPLOY_COUNT_FILE, lifetimeDeploymentCount); persistSupabaseState('deployment-count', lifetimeDeploymentCount); }
-function recordNewDeployment() { lifetimeDeploymentCount = Math.max(0, Number(lifetimeDeploymentCount) || 0) + 1; saveLifetimeDeploymentCount(); }
+function recordNewDeployment() {
+  lifetimeDeploymentCount = Math.max(0, Number(lifetimeDeploymentCount) || 0) + 1;
+  deploymentEvents.push({ at: new Date().toISOString() });
+  const cutoff = Date.now() - 2 * 366 * 86400000;
+  deploymentEvents = deploymentEvents.filter(x => Number.isFinite(Date.parse(x.at)) && Date.parse(x.at) >= cutoff);
+  saveDeploymentEvents();
+  saveLifetimeDeploymentCount();
+}
 
 function dedupeBotRecords() {
   const seen = new Map();
@@ -3240,21 +3278,25 @@ app.post('/api/db-full/report', requireUser, (req, res) => {
 
 app.get('/api/stats/deploys', async (_req, res) => {
   await syncBotRecordsWithEngine();
-  const now = new Date();
-  const todayKey = now.toISOString().slice(0, 10);
-  const monthKey = todayKey.slice(0, 7);
+  // Display day/month boundaries in Kenya time, and count immutable deployment
+  // events rather than only bots that still happen to be connected.
+  const nowParts = localDeploymentParts(Date.now());
+  const todayKey = `${nowParts.year}-${nowParts.month}-${nowParts.day}`;
+  const monthKey = `${nowParts.year}-${nowParts.month}`;
   const today = Array(24).fill(0);
-  const monthDays = Array(new Date(now.getUTCFullYear(), now.getUTCMonth() + 1, 0).getDate()).fill(0);
+  const daysInMonth = new Date(Number(nowParts.year), Number(nowParts.month), 0).getDate();
+  const monthDays = Array(daysInMonth).fill(0);
   let todayTotal = 0, monthTotal = 0;
-  uniqueBots().forEach(b => {
-    const d = new Date(b.createdAt || b.updatedAt || 0);
-    if (!Number.isFinite(d.getTime())) return;
-    const day = d.toISOString().slice(0, 10);
-    if (day === todayKey) { today[d.getUTCHours()]++; todayTotal++; }
-    if (day.slice(0, 7) === monthKey) { monthDays[d.getUTCDate() - 1]++; monthTotal++; }
-  });
+  for (const event of deploymentEvents) {
+    const at = Date.parse(event && event.at);
+    if (!Number.isFinite(at)) continue;
+    const parts = localDeploymentParts(at);
+    const dayKey = `${parts.year}-${parts.month}-${parts.day}`;
+    const eventMonth = `${parts.year}-${parts.month}`;
+    if (dayKey === todayKey) { today[Number(parts.hour)]++; todayTotal++; }
+    if (eventMonth === monthKey) { monthDays[Number(parts.day) - 1]++; monthTotal++; }
+  }
   const uniq = countBots();
-  const real = await getRealEngineNumbers().catch(() => null);
   const allTime = Math.max(Number(lifetimeDeploymentCount) || 0, uniqueBots().length);
   res.json({ success: true, month: monthKey, today, monthDays, totals: { today: todayTotal, month: monthTotal, allTime }, total: allTime, active: uniq.online, ...(await calcStatsLive()) });
 });
