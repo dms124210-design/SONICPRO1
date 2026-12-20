@@ -1982,7 +1982,7 @@ app.post('/api/profile/privacy', requireUser, (req, res) => {
 // Link WhatsApp bot numbers to the signed-in profile (the profile UI already calls these routes).
 app.post('/api/number/bind', requireUser, (req, res) => {
   const number = normalizePhone((req.body || {}).number || '');
-  if (!/^\\d{8,15}$/.test(number)) return res.status(400).json({ success: false, error: 'Enter a valid number with country code.' });
+  if (!/^\d{8,15}$/.test(number)) return res.status(400).json({ success: false, error: 'Enter a valid number with country code.' });
   const owner = users.find(u => u && u.id !== req.account.id &&
     (normalizePhone(u.boundNumber || '') === number ||
      (Array.isArray(u.boundNumbers) && u.boundNumbers.some(x => normalizePhone(x.number || x) === number))));
@@ -2139,9 +2139,14 @@ app.post('/api/admin/community/settings', requireUser, (req, res) => {
 });
 
 app.get('/api/community/messages', (req, res) => {
-  const before = Number(req.query.before) || Date.now();
-  const limit = Math.min(Number(req.query.limit) || 40, 40);
-  let list = communityMessages.filter(m => new Date(m.createdAt).getTime() < before).slice(-limit);
+  const after = Number(req.query.after) || 0;
+  const before = Number(req.query.before) || Date.now() + 1;
+  const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 50));
+  const eligible = communityMessages.filter(m => {
+    const at = Date.parse(m.createdAt || '') || 0;
+    return after ? at > after : at < before;
+  });
+  let list = after ? eligible.slice(0, limit) : eligible.slice(-limit);
   list = list.map(m => {
     const account = findUsername(m.username);
     if (account) {
@@ -2152,10 +2157,10 @@ app.get('/api/community/messages', (req, res) => {
     }
     return m;
   });
-  res.json({ success: true, messages: list, pinnedCount: communityMessages.filter(m => m.pinned).length, hasMore: false });
+  res.json({ success: true, messages: list, pinnedCount: communityMessages.filter(m => m.pinned).length, hasMore: eligible.length > list.length });
 });
 
-app.get('/api/community/since', (req, res) => res.json({ success: true, messages: communityMessages.filter(m => new Date(m.createdAt).getTime() > (Number(req.query.after) || 0)) }));
+app.get('/api/community/since', (req, res) => { const after = Number(req.query.after) || 0; const rows = communityMessages.filter(m => (Date.parse(m.createdAt || '') || 0) > after); const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 50)); res.json({ success: true, messages: rows.slice(0, limit), hasMore: rows.length > limit }); });
 app.get('/api/community/pinned', (req, res) => res.json({ success: true, messages: communityMessages.filter(m => m.pinned) }));
 
 app.get('/api/community/live', (req, res) => {
@@ -2784,6 +2789,18 @@ function handleDeleteServer(req, res) {
 }
 app.delete('/api/admin/servers/:id', requireUser, adminOnly, handleDeleteServer);
 app.delete('/admin/servers/:id', requireUser, adminOnly, handleDeleteServer);
+
+function handleServerAccessFlag(req, res, flag) {
+  const server = findManagedEngine(req.params.id);
+  if (!server) return res.status(404).json({ success: false, error: 'Server not found in the registered fleet.' });
+  server[flag] = !!(req.body && (flag === 'adminOnly' ? req.body.adminOnly : req.body.premiumOnly));
+  try { saveServers(); } catch (e) { return res.status(500).json({ success: false, error: 'Could not save server setting.' }); }
+  return res.json({ success: true, server, [flag]: server[flag] });
+}
+app.patch('/api/admin/servers/:id/admin-only', requireUser, adminOnly, (req, res) => handleServerAccessFlag(req, res, 'adminOnly'));
+app.patch('/admin/servers/:id/admin-only', requireUser, adminOnly, (req, res) => handleServerAccessFlag(req, res, 'adminOnly'));
+app.patch('/api/admin/servers/:id/premium-only', requireUser, adminOnly, (req, res) => handleServerAccessFlag(req, res, 'premiumOnly'));
+app.patch('/admin/servers/:id/premium-only', requireUser, adminOnly, (req, res) => handleServerAccessFlag(req, res, 'premiumOnly'));
 
 app.patch('/api/admin/servers/:id', requireUser, adminOnly, (req, res) => {
   const server = SERVER_LIST.find(x => String(x.id) === String(req.params.id));
@@ -4465,7 +4482,7 @@ if (!Array.isArray(v12Data.posts)) v12Data.posts = [];
 if (!v12Data.aiChats || typeof v12Data.aiChats !== 'object') v12Data.aiChats = {};
 if (!v12Data.adminChats || typeof v12Data.adminChats !== 'object') v12Data.adminChats = {};
 if (!Array.isArray(v12Data.gifts)) v12Data.gifts = [];
-function saveV12() { saveJsonFile(V12_FILE, v12Data); }
+function saveV12() { saveJsonFile(V12_FILE, v12Data); if (supabase && supabaseStateReady) persistSupabaseState('v12-social', v12Data); }
 function v12User(u) { return { id:u.id, username:u.username || u.name || 'User', name:u.name || u.username || 'User', avatar:u.avatar || u.photo || '', isAdmin:isAdminAccount(u), isModerator:!!u.isModerator, isVerified:!!(u.isVerified || isAdminAccount(u)), isPremium:isPremiumUser(u) }; }
 
 function giftCoinHistory(user, what, amount, detail, id) {
@@ -5042,7 +5059,7 @@ function annUiView(p, me) {
   const author = findAnnouncementAuthor(p) || { username: (p && (p.authorUsername || (p.author && p.author.username) || (p.authorSnapshot && p.authorSnapshot.username))) || 'KING MD', avatar: '/logo.png' };
   const likes = Array.isArray(p.likes) ? p.likes : [], reposts = Array.isArray(p.reposts) ? p.reposts : [];
   const comments = Array.isArray(p.comments) ? p.comments : [];
-  return { id: p.id, text: p.text || '', image: p.photo || '', imgW: p.imgW || 0, imgH: p.imgH || 0,
+  return { id: p.id, version: Number(p.version || 1), updatedAt: p.updatedAt || p.editedAt || p.createdAt, text: p.text || '', image: (p.photoUrl || (p.photo && /^https?:\/\//i.test(p.photo) ? p.photo : '')) || '', imgW: p.imgW || 0, imgH: p.imgH || 0,
     by: { username: author.username || author.name || 'KING MD', photo: author.photo || author.avatar || '/logo.png', isAdmin: !!(author && isAdminAccount(author)) },
     createdAt: p.createdAt, editedAt: p.editedAt || null, pinned: !!p.pinned,
     likes: likes.length, liked: !!(me && likes.includes(me.id)), reposts: reposts.length,
@@ -5057,26 +5074,61 @@ function annCanPost(u) {
     !Array.isArray(u.adminPermissions) || u.adminPermissions.includes('announcements')));
 }
 app.get('/api/ann/unread', (req, res) => {
-  const u = currentUser(req); const since = u && Date.parse(u.annSeenAt || '') || 0;
-  const count = v12Data.posts.filter(p => !p.deletedAt && Date.parse(p.createdAt || '') > since).length;
-  res.json({ success: true, count });
+  const u = currentUser(req);
+  const since = Number(req.query.since) || (u && Date.parse(u.annSeenAt || '') || 0);
+  // Only inspect announcement metadata. Image/base64, text, likes and comments are never serialized here.
+  const meta = v12Data.posts.filter(p => !p.deletedAt).map(p => ({ id: String(p.id), createdAt: p.createdAt || '', version: Number(p.version || 1) }));
+  const latest = meta[0] || null;
+  const count = meta.reduce((n, p) => n + ((Date.parse(p.createdAt) || 0) > since ? 1 : 0), 0);
+  res.set('Cache-Control', 'private, max-age=20, stale-while-revalidate=60');
+  res.json({ success: true, count, latestId: latest && latest.id || null, latestVersion: latest && latest.version || 0 });
 });
 app.post('/api/ann/seen', requireUser, (req, res) => {
   req.account.annSeenAt = new Date().toISOString(); saveUsers(); res.json({ success: true });
 });
-app.get('/api/ann/posts', (req, res) => {
+app.get('/api/ann/posts', async (req, res) => {
   const me = currentUser(req), before = String(req.query.before || '');
-  let rows = v12Data.posts.filter(p => !p.deletedAt);
+  const active = v12Data.posts.filter(p => !p.deletedAt);
+  const latest = active[0] || null;
+  const sinceId = String(req.query.sinceId || ''), sinceVersion = Number(req.query.sinceVersion || 0);
+  if (!before && sinceId && latest && sinceId === String(latest.id) && sinceVersion === Number(latest.version || 1)) {
+    return res.json({ success: true, changed: false, canPost: annCanPost(me), posts: [], more: active.length > 20, latestId: latest.id, latestVersion: Number(latest.version || 1) });
+  }
+  let rows = active;
   if (before) { const at = rows.findIndex(p => p.id === before); if (at >= 0) rows = rows.slice(at + 1); }
+  else if (sinceId && latest) { const oldAt = active.findIndex(p => String(p.id) === sinceId); if (oldAt > 0) rows = active.slice(0, oldAt); else if (oldAt === 0 && sinceVersion !== Number(latest.version || 1)) rows = active.slice(0, 1); }
   const page = rows.slice(0, 20);
-  res.json({ success: true, canPost: annCanPost(me), posts: page.map(p => annUiView(p, me)), more: rows.length > page.length });
+  // Migrate legacy inline images once. After migration only a Storage URL leaves the server.
+  if (supabase) {
+    for (const post of page) {
+      if (post.photo && /^data:image\//i.test(post.photo) && !post.photoUrl) {
+        try {
+          const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(post.photo);
+          if (match) {
+            const mime = match[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg');
+            const bytes = Buffer.from(match[2], 'base64'), key = 'posts/' + post.id + '.' + ext;
+            const up = await supabase.storage.from('announcement-media').upload(key, bytes, { contentType: mime, upsert: true, cacheControl: '31536000' });
+            if (!up.error) { post.photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; post.photo = ''; post.version = Number(post.version || 1) + 1; post.updatedAt = new Date().toISOString(); saveV12(); }
+          }
+        } catch (e) { console.warn('[Announcements] legacy image migration failed:', e.message || e); }
+      }
+    }
+  }
+  res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
+  res.json({ success: true, changed: true, canPost: annCanPost(me), posts: page.map(p => annUiView(p, me)), more: rows.length > page.length, latestId: latest && latest.id || null, latestVersion: latest ? Number(latest.version || 1) : 0 });
 });
-app.post('/api/admin/ann', requireUser, requireAnnouncementAdmin, (req, res) => {
+app.post('/api/admin/ann', requireUser, requireAnnouncementAdmin, async (req, res) => {
   const b = req.body || {}, text = String(b.text || '').trim().slice(0, 4000), image = String(b.image || '');
   if (!text && !image) return res.status(400).json({ success: false, error: 'Write an announcement or add a picture.' });
   if (image && (image.length > 4_000_000 || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(image)))
     return res.status(400).json({ success: false, error: 'Use an image smaller than 3 MB.' });
-  const p = { id: crypto.randomUUID(), authorId: String(req.account.id), authorEmail: String(req.account.email || '').toLowerCase(), authorUsername: req.account.username || req.account.name || '', authorSnapshot: { id: String(req.account.id), email: String(req.account.email || '').toLowerCase(), username: req.account.username || req.account.name || 'KING MD' }, text, photo: image, imgW: Number(b.imgW)||0, imgH: Number(b.imgH)||0,
+  const id = crypto.randomUUID();
+  let photoUrl = '';
+  if (image) {
+    if (!supabase) return res.status(503).json({ success: false, error: 'Announcement images require the Supabase announcement-media Storage bucket.' });
+    try { const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(image); if (!m) throw new Error('Invalid image data'); const mime = m[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg'), key = 'posts/' + id + '.' + ext; const up = await supabase.storage.from('announcement-media').upload(key, Buffer.from(m[2], 'base64'), { contentType: mime, upsert: true, cacheControl: '31536000' }); if (up.error) throw up.error; photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; } catch (e) { return res.status(502).json({ success: false, error: 'Could not upload announcement image to Supabase Storage: ' + String(e.message || e).slice(0,160) }); }
+  }
+  const p = { id, version: 1, updatedAt: new Date().toISOString(), authorId: String(req.account.id), authorEmail: String(req.account.email || '').toLowerCase(), authorUsername: req.account.username || req.account.name || '', authorSnapshot: { id: String(req.account.id), email: String(req.account.email || '').toLowerCase(), username: req.account.username || req.account.name || 'KING MD' }, text, photo: '', photoUrl, imgW: Number(b.imgW)||0, imgH: Number(b.imgH)||0,
     commentsOn: b.commentsOn !== false, createdAt: new Date().toISOString(), editedAt: null, likes: [], reposts: [], comments: [], views: 0 };
   v12Data.posts.unshift(p); v12Data.posts = v12Data.posts.slice(0, 300); saveV12();
   res.status(201).json({ success: true, post: annUiView(p, req.account) });
@@ -5087,8 +5139,9 @@ app.put('/api/admin/ann/:id', requireUser, requireAnnouncementAdmin, (req, res) 
   const b = req.body || {};
   if (b.text != null) p.text = String(b.text).trim().slice(0, 4000);
   if (b.commentsOn != null) p.commentsOn = !!b.commentsOn;
-  if (!p.text && !p.photo) return res.status(400).json({ success: false, error: 'An announcement cannot be empty.' });
-  p.editedAt = new Date().toISOString(); saveV12(); res.json({ success: true, post: annUiView(p, req.account) });
+  if (b.pinned != null) p.pinned = !!b.pinned;
+  if (!p.text && !p.photo && !p.photoUrl) return res.status(400).json({ success: false, error: 'An announcement cannot be empty.' });
+  p.editedAt = new Date().toISOString(); p.updatedAt = p.editedAt; p.version = Number(p.version || 1) + 1; saveV12(); res.json({ success: true, post: annUiView(p, req.account) });
 });
 app.delete('/api/admin/ann/:id', requireUser, requireAnnouncementAdmin, (req, res) => {
   const p = v12Data.posts.find(x => String(x.id) === String(req.params.id));
@@ -5122,9 +5175,11 @@ app.post('/api/ann/posts/:id/repost', requireUser, (req, res) => {
   if (i >= 0) p.reposts.splice(i,1); else p.reposts.push(req.account.id);
   saveV12(); res.json({ success:true, reposted:i<0, count:p.reposts.length });
 });
-app.post('/api/ann/posts/:id/view', (req, res) => {
+app.post('/api/ann/posts/:id/view', requireUser, (req, res) => {
   const p = v12Data.posts.find(x => String(x.id) === String(req.params.id) && !x.deletedAt); if (!p) return res.status(404).json({ success:false,error:'Post not found.' });
-  p.views = Number(p.views||0)+1; saveV12(); res.json({ success:true, views:p.views });
+  p.viewedBy = Array.isArray(p.viewedBy) ? p.viewedBy : []; const viewer = String(req.account.id);
+  if (!p.viewedBy.includes(viewer)) { p.viewedBy.push(viewer); if (p.viewedBy.length > 10000) p.viewedBy = p.viewedBy.slice(-10000); p.views = Number(p.views||0)+1; saveV12(); }
+  res.json({ success:true, views:Number(p.views||0), counted:p.viewedBy.includes(viewer) });
 });
 app.get('/api/ann/posts/:id/comments', (req, res) => {
   const p = v12Data.posts.find(x => String(x.id) === String(req.params.id) && !x.deletedAt); if (!p) return res.status(404).json({ success:false,error:'Post not found.' });
