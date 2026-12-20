@@ -369,9 +369,9 @@
       EH.api('/api/community/messages?before=' + at(first) + '&limit=40', { auth: false }).then(function (r) { olderBusy = false; var d = r.d; if (!d || !d.success) return; var have = {}; msgs.forEach(function (m) { have[m._id] = 1; }); var add = (d.messages || []).filter(function (m) { return !have[m._id]; }); if (!d.hasMore || !add.length) older = true; msgs = add.concat(msgs); lastSig = ''; render('older'); });
     }
     function fetchNew() {
-      if (!alive) return; EH.api('/api/community/messages', { auth: false }).then(function (r) { var d = r.d; if (!alive || !d || !d.success) return;
+      if (!alive) return; var newestAt = msgs.reduce(function (n, m) { return Math.max(n, at(m)); }, 0); EH.api('/api/community/messages?after=' + newestAt + '&limit=50', { auth: false }).then(function (r) { var d = r.d; if (!alive || !d || !d.success) return;
         var cur = {}, keep = msgs.filter(function (m) { return String(m._id).indexOf('tmp') === 0; }); (d.messages || []).forEach(function (m) { cur[m._id] = 1; });
-        var olderOnes = msgs.filter(function (m) { return String(m._id).indexOf('tmp') !== 0 && !cur[m._id] && d.messages.length && at(m) < at(d.messages[0]); });
+        var olderOnes = msgs.filter(function (m) { return String(m._id).indexOf('tmp') !== 0 && !cur[m._id]; });
         msgs = olderOnes.concat(d.messages || [], keep); if (typeof d.pinnedCount === 'number') setPins(d.pinnedCount); render();
         var newest = Math.max.apply(null, [Date.now() - 1000].concat(msgs.map(at))); EH.ls.set('eh_chat_seen', String(newest)); if (EH.token) EH.api('/api/community/read', { method: 'POST', body: { at: newest }, keepAuth: true }); });
     }
@@ -383,7 +383,7 @@
           else if (status.locked && status.lockedAdminOnly && !(u && u.isAdmin)) setNote(ic('lock') + ' Chat is locked by an admin.');
           else if (!u) { foot.hidden = true; setNote('<button class="btn sm tap" data-login>' + ic('user') + ' Sign in to chat</button>'); }
           else foot.hidden = false;
-          EH.api('/api/community/messages', { auth: false }).then(function (r2) { var d = r2.d; if (!d || !d.success) { list.innerHTML = '<div class="empty"><b>Failed to load chat</b></div>'; return; } msgs = d.messages || []; loaded = true; if (typeof d.pinnedCount === 'number') setPins(d.pinnedCount);
+          EH.api('/api/community/messages?limit=50', { auth: false }).then(function (r2) { var d = r2.d; if (!d || !d.success) { list.innerHTML = '<div class="empty"><b>Failed to load chat</b></div>'; return; } msgs = d.messages || []; loaded = true; if (typeof d.pinnedCount === 'number') setPins(d.pinnedCount);
             /* open where you stopped: a line "N new messages" above the first one you have not read, and the chat scrolls to it (not to the very bottom) */
             var seen = Number(EH.ls.get('eh_chat_seen') || 0), mine = me();
             var finish = function () {

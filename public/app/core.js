@@ -32,7 +32,30 @@
       b.classList.toggle('eh-gated', box.offsetParent !== null && st !== 'verified');
     });
   };
-  document.addEventListener('statechange', _gateAll, true); setInterval(_gateAll, 400);
+  // ALTCHA state changes and modal visibility changes are event-driven. The old
+  // 400 ms full-document scan forced repeated layout reads on every screen.
+  var _gateQueued = false;
+  function _scheduleGateAll() {
+    if (_gateQueued) return;
+    _gateQueued = true;
+    Promise.resolve().then(function () { _gateQueued = false; _gateAll(); });
+  }
+  document.addEventListener('statechange', _scheduleGateAll, true);
+  document.addEventListener('visibilitychange', _scheduleGateAll, true);
+  if (window.MutationObserver && document.documentElement) {
+    var _gateObserver = new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var target = records[i].target;
+        // Ignore the button class changes made by _gateAll itself.
+        if (!(target && target.tagName === 'BUTTON')) { _scheduleGateAll(); break; }
+      }
+    });
+    _gateObserver.observe(document.documentElement, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ['class', 'style', 'hidden']
+    });
+  }
+  _scheduleGateAll();
   EH.altchaBox = function (sel) { EH.altchaLoad(); return '<div class="eh-altcha" data-gate="' + (sel || '') + '" style="margin:4px 0 14px"><altcha-widget challenge="' + _altUrl + '" name="altcha" type="checkbox" workers="4"></altcha-widget></div>'; };
   EH.altchaPayload = function (root) {
     return EH.altchaLoad().then(function (ok) {

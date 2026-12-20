@@ -29,7 +29,7 @@
   function seenKey() { return 'eh_ann_seen'; }
   EH.annUnread = function () {
     var since = +(EH.ls.get(seenKey()) || 0);
-    return EH.api('/api/ann/unread' + (EH.token ? '' : '?since=' + since)).then(function (r) { var d = r.d || {}; if (d.success) { unread = +d.count || 0; paintFab(); } return unread; });
+    return EH.api('/api/ann/unread?since=' + since).then(function (r) { var d = r.d || {}; if (d.success) { unread = +d.count || 0; paintFab(); } return unread; });
   };
   function markSeen() {
     unread = 0; paintFab(); EH.ls.set(seenKey(), String(Date.now()));
@@ -120,6 +120,7 @@
     function paint() {
       var feed = $('[data-feed]', b); if (!feed) return;
       feed.innerHTML = posts.length ? posts.map(function (p) { return card(p, canPost); }).join('') : '<div class="empty"><b>No announcements yet</b><p>New updates from the team will show here.</p></div>';
+      if (EH.token) posts.forEach(function (p) { try { var k = 'sonic_ann_viewed_v1', seen = JSON.parse(localStorage.getItem(k) || '{}'); if (!seen[p.id]) { seen[p.id] = 1; localStorage.setItem(k, JSON.stringify(seen)); EH.api('/api/ann/posts/' + encodeURIComponent(p.id) + '/view', { method: 'POST', body: {} }); } } catch (_) {} });
       $('[data-moreb]', b).innerHTML = more ? '<button class="btn alt block tap" data-older>Show older posts</button>' : '';
       var ob = $('[data-older]', b); if (ob) ob.onclick = function () { load(false); };
       bind(feed);
@@ -264,16 +265,22 @@
     }
     function load(fresh) {
       if (loading) return; loading = true;
+      var cacheKey = 'sonic_announcements_cache_v2', cached = null;
+      try { cached = JSON.parse(localStorage.getItem(cacheKey) || 'null'); } catch (_) {}
+      if (fresh && !posts.length && cached && Array.isArray(cached.posts)) { posts = cached.posts; more = true; paint(); }
       var last = !fresh && posts.length ? posts[posts.length - 1].id : '';
-      EH.api('/api/ann/posts' + (last ? '?before=' + last : '')).then(function (r) {
+      var latestId = cached && cached.latestId || (posts[0] && posts[0].id) || '';
+      var latestVersion = cached && Number(cached.latestVersion || 0) || Number(posts[0] && posts[0].version || 0);
+      var query = last ? '?before=' + encodeURIComponent(last) : (latestId ? '?sinceId=' + encodeURIComponent(latestId) + '&sinceVersion=' + latestVersion : '');
+      EH.api('/api/ann/posts' + query).then(function (r) {
         loading = false; if (!alive) return; var d = r.d || {};
-        if (!d.success) { if (fresh) $('[data-feed]', b).innerHTML = '<div class="empty"><b>Could not load</b><p>Check your connection and try again.</p></div>'; return; }
+        if (!d.success) { if (fresh && !posts.length) $('[data-feed]', b).innerHTML = '<div class="empty"><b>Could not load</b><p>Check your connection and try again.</p></div>'; return; }
         canPost = !!d.canPost; more = !!d.more;
-        posts = fresh ? d.posts : posts.concat(d.posts.filter(function (p) { return !find(p.id); }));
+        if (d.changed !== false) posts = fresh ? (d.posts || []).concat(posts.filter(function (p) { return !(d.posts || []).some(function (q) { return q.id === p.id; }); })) : posts.concat((d.posts || []).filter(function (p) { return !find(p.id); }));
         if (fresh) composer();
-        paint();
-        if (fresh) markSeen();
-      });
+        try { var top = posts[0] || null; localStorage.setItem(cacheKey, JSON.stringify({ posts: posts.slice(0,20), latestId: top && top.id || '', latestVersion: top && Number(top.version || 1) || 0, savedAt: Date.now() })); } catch (_) {}
+        paint(); if (fresh) markSeen();
+      }).catch(function () { loading = false; if (fresh && !posts.length) $('[data-feed]', b).innerHTML = '<div class="empty"><b>Could not load</b><p>Check your connection and try again.</p></div>'; });
     }
     load(true);
     // gifts: the Daily ranking bar, then the gifts on announcements this viewer has not watched yet (once per account / device)
