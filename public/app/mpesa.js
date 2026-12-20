@@ -97,7 +97,7 @@
         (botNum ? '<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:14px"><div class="ri" style="--a:#34d399;--b:#059669">' + ic('robot') + '</div><div class="rt"><small style="display:block;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--t2)">UPGRADING THIS BOT</small><b style="font-size:17px">+' + esc(botNum) + '</b></div></div>' : '') +
         '<label class="fld"' + (botNum ? ' hidden' : '') + '><span data-lbl>WhatsApp number to make Premium</span><input class="inp" data-num inputmode="numeric" placeholder="e.g. 254726476468" autocomplete="off"></label>' +
         '<label class="fld"><span>Country</span><select class="inp" data-cty>' + (d.options || []).map(function (c) {
-          return '<option value="' + esc(c.id) + '"' + (c.live ? '' : ' disabled') + '>' + c.flag + ' ' + esc(c.country) + (c.live ? ' — M-Pesa' : ' — Coming soon') + '</option>';
+          return '<option value="' + esc(c.id) + '"' + '>' + c.flag + ' ' + esc(c.country) + (c.live ? ' — M-Pesa' : ' — Coming soon') + '</option>';
         }).join('') + '</select></label>' +
         '<div class="fld"><span>For how long</span><div class="seg" data-months>' + [1, 2].filter(function (n) { return n <= max; }).map(function (n) {
           return '<button type="button" data-n="' + n + '" class="' + (n === 1 ? 'on' : '') + '">' + n + ' month' + (n === 1 ? '' : 's') + ' · ' + esc(symbol) + Number(prices[n] || (month * n)).toLocaleString() + '</button>';
@@ -109,12 +109,14 @@
         '<button class="btn ghost block tap" data-gift style="margin-top:8px"></button><div class="note" style="text-align:center" data-giftsub></div>' +
         '<div class="note" style="text-align:center">Other countries are coming soon.</div>';
       var num = $('[data-num]', box), cty = $('[data-cty]', box);
+      var countryOpt = function () { return (d.options || []).filter(function (c) { return c.id === cty.value; })[0] || (d.options || [])[0] || { id: 'KE', symbol: 'KSh ', month: month, live: true }; };
+      var localPremiumPrice = function (n) { var c = countryOpt(); return Math.ceil(Number(prices[n] || month * n) * Number(c.month || month) / month); };
       num.value = botNum || String(o.prefill || '').replace(/\D/g, '') || (o.another ? '' : d.number || '');
       if (botNum) num.readOnly = true;
       var firstLive = (d.options || []).filter(function (c) { return c.live; })[0];
-      cty.value = (firstLive && firstLive.id) || 'KE';
+      cty.value = (d.options || []).some(function (c) { return c.id === (EH.payGuess ? EH.payGuess() : 'KE'); }) ? EH.payGuess() : ((firstLive && firstLive.id) || 'KE');
       function ui() {
-        var g = st.gift, rn = renew(), n = st.months, total = Number(prices[n] || (month * n));
+        var g = st.gift, rn = renew(), n = st.months, total = localPremiumPrice(n), localSymbol = countryOpt().symbol || symbol;
         $('[data-sub]', box).textContent = botNum ? 'Only +' + botNum + ' gets Premium. Your own account stays exactly as it is.'
           : g ? 'Their number gets Premium. Nothing changes on your account.'
             : rn ? 'You are Premium. Renewing adds more time after your current Premium ends.'
@@ -126,7 +128,9 @@
         $('[data-gift]', box).textContent = g ? 'Buying for yourself instead?' : 'Buying for someone else?';
         $('[data-giftsub]', box).textContent = g ? 'Go back to paying for your own number.' : 'Pay for another person\'s number — it won\'t be linked to your account.';
         $('[data-gift]', box).hidden = !!botNum; $('[data-giftsub]', box).hidden = !!botNum;
-        $('[data-total]', box).textContent = EH.money(total, symbol);
+        $('[data-total]', box).textContent = EH.money(total, localSymbol);
+        $$('[data-months] button', box).forEach(function (mb) { var mn = Number(mb.dataset.n); mb.textContent = mn + ' month' + (mn === 1 ? '' : 's') + ' · ' + localSymbol + localPremiumPrice(mn).toLocaleString(); });
+        $('[data-methods]', box).textContent = countryOpt().live ? 'Pay with M-Pesa to ' + (d.mpesaNumber || '') : 'Payments for ' + countryOpt().country + ' are coming soon.';
         $('[data-for]', box).textContent = 'for ' + n + ' month' + (n === 1 ? '' : 's') + ' of Premium';
         var rb = $('[data-renew]', box); rb.hidden = !rn;
         if (rn) {
@@ -135,7 +139,7 @@
         }
       }
       $$('[data-months] button', box).forEach(function (b) { b.onclick = function () { st.months = Number(b.dataset.n); $$('[data-months] button', box).forEach(function (x) { x.classList.toggle('on', x === b); }); ui(); }; });
-      cty.onchange = ui;
+      cty.onchange = function () { ui(); var pbtn = $('[data-go-pay]', box); if (pbtn) pbtn.disabled = !!d.paymentsOff || !countryOpt().live || countryOpt().id !== 'KE'; };
       var chkT = null, already = $('[data-already]', box);
       var chk = function () {
         clearTimeout(chkT); var n0 = (num.value || '').replace(/\D/g, '');
@@ -156,8 +160,9 @@
         if (!st.gift && d.number) num.value = d.number;
         ui(); if (st.gift) setTimeout(function () { num.focus(); }, 200);
       };
-      var pay = $('[data-go-pay]', box); if (d.paymentsOff) pay.disabled = true;
+      var pay = $('[data-go-pay]', box); if (d.paymentsOff || !countryOpt().live || countryOpt().id !== 'KE') pay.disabled = true;
       pay.onclick = function () {
+        if (countryOpt().id !== 'KE' || !countryOpt().live) return EH.toast('Payments in ' + countryOpt().country + ' are not enabled yet.', 'er');
         var number = (num.value || '').replace(/\D/g, '');
         if (!number) return EH.toast(st.gift ? 'Enter their WhatsApp number with the country code' : 'Enter the WhatsApp number with the country code', 'er');
         if (number.charAt(0) === '0') return EH.toast(number.length === 10 ? 'Start with the country code instead of 0 — ' + number + ' becomes 254' + number.slice(1) : 'Start with the country code, not 0 (for example 254712345678)', 'er');
@@ -183,25 +188,37 @@
     EH.api('/api/coins/packages').then(function (r) {
       var d = r.d || {};
       if (!r.ok || !d.success) { s.close(); EH.toast('Could not load coin packages', 'er'); return; }
-      var symbol = d.symbol || 'KSh ', packs = d.packages || [], rate = Number((d.custom && d.custom.ratePerCoin) || 2), min = Number((d.custom && d.custom.minCoins) || 5);
-      var sel = null;
+      var packs = d.packages || [], options = d.options || [], rate = Number((d.custom && d.custom.ratePerCoin) || 2), min = Number((d.custom && d.custom.minCoins) || 5);
+      var country = EH.payGuess ? EH.payGuess() : 'KE';
+      if (!options.some(function (o) { return o.id === country; })) country = 'KE';
+      var chosen = function () { return options.filter(function (o) { return o.id === country; })[0] || options[0] || { id: 'KE', country: 'Kenya', symbol: 'KSh ', month: 69, base: 69, live: true }; };
+      var symbol = chosen().symbol || 'KSh ', sel = null;
+      var localPrice = function (ksh) { var o = chosen(); return Math.ceil(Number(ksh || 0) * Number(o.month || 69) / Number(o.base || 69)); };
       box.innerHTML =
-        '<div class="sub" style="margin-bottom:14px">Coins pay for extra reacts, votes, bot slots and more. Pay with M-Pesa to ' + esc(d.mpesaNumber || '') + '.</div>' +
+        '<div class="sub" style="margin-bottom:14px">Coins pay for extra reacts, votes, bot slots and more.</div>' +
+        '<label class="fld"><span>Country and currency</span><select class="inp" data-country>' + options.map(function (o) { return '<option value="' + esc(o.id) + '">' + o.flag + ' ' + esc(o.country) + ' — ' + esc(o.currency || '') + '</option>'; }).join('') + '</select></label>' +
+        '<div class="note" data-country-note style="margin:-5px 4px 12px"></div>' +
         '<div class="pkgs" data-pk>' + packs.map(function (p, i) {
-          return '<button type="button" class="pkg tap" data-i="' + i + '"><b><span class="coin">KH</span>' + Number(p.coins).toLocaleString() + '</b><small>' + esc(symbol) + Number(p.price || p.nairaPrice || 0).toLocaleString() + '</small></button>';
+          return '<button type="button" class="pkg tap" data-i="' + i + '"><b><span class="coin">KH</span>' + Number(p.coins).toLocaleString() + '</b><small data-ksh="' + Number(p.price || p.nairaPrice || 0) + '">' + esc(symbol) + localPrice(p.price || p.nairaPrice || 0).toLocaleString() + '</small></button>';
         }).join('') + '</div>' +
         '<label class="fld" style="margin-top:14px"><span>Or a custom amount</span><input class="inp" data-custom type="number" inputmode="numeric" placeholder="Number of coins (min ' + min + ')"></label>' +
         '<div class="note" data-cprice style="margin:-6px 4px 14px;text-align:right"></div>' +
         '<div class="card" style="text-align:center;margin-bottom:14px"><div style="font-size:26px;font-weight:800" data-total>—</div><div class="sub" data-for>Choose a package</div></div>' +
         (d.paymentsOff ? '<div class="card" style="border-color:rgba(245,158,11,.45);margin-bottom:12px;font-size:13px;color:#fbbf24;text-align:center">Payments are turned off right now. Please check back later.</div>' : '') +
-        '<button class="btn gold block tap" data-pay disabled>' + ic('lock') + ' Pay with M-Pesa</button>' +
-        '<div class="note" style="text-align:center">Other countries are coming soon.</div>';
-      var pay = $('[data-pay]', box), cust = $('[data-custom]', box), total = $('[data-total]', box), forEl = $('[data-for]', box), pr = $('[data-cprice]', box);
+        '<button class="btn gold block tap" data-pay disabled>' + ic('lock') + ' Pay with M-Pesa</button>';
+      var pay = $('[data-pay]', box), cust = $('[data-custom]', box), total = $('[data-total]', box), forEl = $('[data-for]', box), pr = $('[data-cprice]', box), countryIn = $('[data-country]', box);
+      countryIn.value = country;
+      function paintCountry() {
+        var o = chosen(); symbol = o.symbol || 'KSh ';
+        $$('[data-ksh]', box).forEach(function (el) { el.textContent = symbol + localPrice(el.dataset.ksh).toLocaleString(); });
+        $('[data-country-note]', box).textContent = o.live && o.id === 'KE' ? 'Payments available in Kenya. Pay with M-Pesa to ' + (d.mpesaNumber || '') + '.' : 'Prices are shown in ' + (o.currency || 'local currency') + '. Payments for ' + o.country + ' are not enabled yet.';
+      }
+      countryIn.onchange = function () { country = countryIn.value; sel = null; cust.value = ''; pr.textContent = ''; paintCountry(); paint(); };
       function paint() {
         $$('.pkg', box).forEach(function (b) { b.classList.toggle('on', !!sel && sel.type === 'package' && Number(b.dataset.i) === sel.index); });
-        total.textContent = sel ? EH.money(sel.price, symbol) : '—';
+        total.textContent = sel ? EH.money(localPrice(sel.price), symbol) : '—';
         forEl.textContent = sel ? Number(sel.coins).toLocaleString() + ' KH coins' : 'Choose a package';
-        pay.disabled = !sel || !!d.paymentsOff;
+        pay.disabled = !sel || !!d.paymentsOff || !chosen().live || chosen().id !== 'KE';
       }
       $$('.pkg', box).forEach(function (b) {
         b.onclick = function () {
@@ -216,14 +233,15 @@
         if (!n) { pr.textContent = ''; sel = null; paint(); return; }
         if (n < min) { pr.textContent = 'Min ' + min + ' coins'; sel = null; paint(); return; }
         var price = Math.ceil(n * rate);
-        pr.textContent = '≈ ' + EH.money(price, symbol);
+        pr.textContent = '≈ ' + EH.money(localPrice(price), symbol);
         sel = { type: 'custom', coins: n, price: price };
         paint();
       };
       pay.onclick = function () {
         if (!sel) return;
+        if (chosen().id !== 'KE' || !chosen().live) return EH.toast('Payments in ' + chosen().country + ' are not enabled yet.', 'er');
         pay.classList.add('busy'); pay.disabled = true;
-        EH.api('/api/coins/topup/initiate', { method: 'POST', body: { coins: sel.coins, country: 'KE', app: true } }).then(function (r) {
+        EH.api('/api/coins/topup/initiate', { method: 'POST', body: { coins: sel.coins, country: country, app: true } }).then(function (r) {
           var x = r.d || {}; pay.classList.remove('busy'); pay.disabled = false;
           if (!x.success) return EH.toast(x.error || 'Could not start the payment', 'er');
           if (!x.mpesa) return EH.toast('Could not start the payment', 'er');
@@ -231,7 +249,7 @@
           EH.openMpesaPay({ amount: x.amount, symbol: x.symbol, item: x.payment && x.payment.item, reference: x.reference || x.checkoutId, mpesa: x.mpesa });
         });
       };
-      paint();
+      paintCountry(); paint();
     });
     return s;
   };

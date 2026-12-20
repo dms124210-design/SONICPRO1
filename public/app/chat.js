@@ -3,7 +3,7 @@
   var EH = window.EH, $ = EH.$, $$ = EH.$$, ic = EH.ic, esc = EH.esc;
   var STK = [['thanks', 'Thank you'], ['ok', 'Okay'], ['lol', 'LOL'], ['sorry', 'Sorry'], ['congrats', 'Congrats']];
   var stkM = {};   // id -> { src, premium } from the server's list (the admin manages the stickers)
-  var stkSrc = function (id) { return stkM[id] ? stkM[id].src : '/stickers/' + id + '.svg?v=1'; };
+  var stkSrc = function (id) { return stkM[id] ? stkM[id].src : '/assets/' + id + '.svg?v=1'; };
   var trayHtml = function () { return STK.map(function (s) { return '<button type="button" data-s="' + s[0] + '" aria-label="' + esc(s[1]) + '"><img src="' + esc(stkSrc(s[0])) + '" alt="' + esc(s[1]) + '">' + ((stkM[s[0]] || {}).premium ? '<i class="stk-c">' + ic('crown') + '</i>' : '') + '</button>'; }).join(''); };
   var at = function (m) { return new Date(m.createdAt).getTime() || 0; };
   var short = function (t) { return String(t || '').length > 60 ? String(t).slice(0, 60) + '…' : String(t || ''); };
