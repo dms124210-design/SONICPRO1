@@ -439,7 +439,7 @@
   // screen black on Android — and the sound comes from its own small audio file (the catalog's `sound`), started with the video.
   // The one audio element is "unlocked" by the person's first tap, so later gifts may play their sound without a tap.
   // Gift sound is OFF everywhere (site and app): the separate sound file made gifts lag. The video stays muted as before.
-  var WITH_SOUND = false;
+  var WITH_SOUND = true;
   var snd = null;
   function sndEl() {
     if (snd || !WITH_SOUND) return snd;
@@ -463,10 +463,11 @@
     UNLOCK_ON.forEach(function (t) { document.addEventListener(t, unlock, true); });
   }
   function soundStart(g) {
-    if (!WITH_SOUND || !g || !g.sound) return;
+    if (!WITH_SOUND || !g) return;
     var a = sndEl(); if (!a) return;
     try {
-      var u = (soundCache[g.sound]) || g.sound;
+      var soundUrl = g.sound || '/sounds/success.mp3';
+      var u = (soundCache[soundUrl]) || soundUrl;
       if (a.src !== u) a.src = u;
       a.currentTime = 0; a.muted = false;
       var p = a.play(); if (p && p.then) p.then(function () { a.__ok = true; }, function () {});
