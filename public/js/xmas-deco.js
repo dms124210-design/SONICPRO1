@@ -3,7 +3,7 @@
    variables (--xm-garland, --xm-tree); the page's own CSS puts them BEHIND its content, so text and buttons sit on top.
    window.XmasDeco.on() / .off(). Decoration only: it never takes a tap, and an error here can never break the page. */
 (function () {
-'use strict';
+  'use strict';
   var seed = 7;
   function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }   // the same picture every time
   function f(n) { return Math.round(n * 10) / 10; }
@@ -28,8 +28,8 @@
     var cols = ['#fde047', '#ef4444', '#38bdf8', '#f472b6', '#a3e635'];
     for (var i = 1; i < 12; i++) {
       var x = i * 20, c = cols[i % cols.length], d = (i * 0.37 % 1.6).toFixed(2);
-      s += '<g><circle cx="' + x + '" cy="' + f(y(x) + 3) + '" r="4.5" fill="' + c + '" opacity=".28"><animate attributeName="opacity" values=".1;.45;.1" dur="1.6s" begin="-' + d + 's" repeatCount="indefinite"/></circle>' +
-        '<circle cx="' + x + '" cy="' + f(y(x) + 3) + '" r="2.1" fill="' + c + '"><animate attributeName="opacity" values=".55;1;.55" dur="1.6s" begin="-' + d + 's" repeatCount="indefinite"/></circle></g>';
+      s += '<g><circle cx="' + x + '" cy="' + f(y(x) + 3) + '" r="4.5" fill="' + c + '" opacity=".50"><animate attributeName="opacity" values=".1;.45;.1" dur="1.6s" begin="-' + d + 's" repeatCount="indefinite"/></circle>' +
+        '<circle cx="' + x + '" cy="' + f(y(x) + 3) + '" r="2.1" fill="' + c + '"><animate attributeName="opacity" values=".55;1;.55" dur="2.6s" begin="-' + d + 's" repeatCount="indefinite"/></circle></g>';
     }
     // pine cones
     [[64, 1], [176, -1]].forEach(function (p) {
@@ -137,65 +137,19 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="292" viewBox="0 -30 220 304">' + s + '</svg>';
   }
 
-  /* ════════════════════════════════════════════════ */
-  /* ═══ ADD ONLY BELOW — I DID NOT TOUCH ABOVE ═══ */
-  /* ════════════════════════════════════════════════ */
-
-  /* ── ADD ONLY: one poinsettia christmas flower ── */
-  function xmFlower(x, y, size, c1, c2) {
-    var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + size + ')">';
-    for (var i = 0; i < 8; i++) {
-      g += '<path d="M0 0 C-6 -14 6 -14 0 0" transform="rotate(' + (i * 45) + ')" fill="' + c1 + '" opacity=".95"/>';
-    }
-    for (var j = 0; j < 5; j++) {
-      g += '<path d="M0 0 C-4 -9 4 -9 0 0" transform="rotate(' + (j * 72 + 20) + ') scale(.65)" fill="' + c2 + '"/>';
-    }
-    g += '<circle r="3.5" fill="#FFD700" stroke="#B8860B" stroke-width=".6"/><circle cx="-1" cy="-1" r="1" fill="#fff" opacity=".8"/></g>';
-    return g;
-  }
-
-  /* ── ADD ONLY: dropping flowers + 50 snow dots — SLOW VERSION ── */
-  function fallingFlowers() {
-    seed = 99;
-    var s = '';
-    var cols = [['#dc2626','#ef4444'], ['#ec4899','#f472b6'], ['#a855f7','#c084fc'], ['#f59e0b','#fbbf24'], ['#e11d48','#fb7185']];
-    // 30 DROPPING FLOWERS — SLOW
-    for (var i = 0; i < 30; i++) {
-      var x = Math.floor(rnd() * 1000), y = Math.floor(rnd() * 600), size = (0.7 + rnd() * 1.1).toFixed(2), dur = (16 + rnd() * 9).toFixed(1), delay = (-rnd() * 10).toFixed(1), sway = Math.floor(20 + rnd() * 40);
-      var c = cols[i % cols.length];
-      s += '<g><animateTransform attributeName="transform" type="translate" from="0 -40" to="' + sway + ' 700" dur="' + dur + 's" begin="' + delay + 's" repeatCount="indefinite"/>' +
-        '<animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="' + (dur * 2).toFixed(1) + 's" begin="' + delay + 's" repeatCount="indefinite" additive="sum"/>' + xmFlower(x, y, size, c[0], c[1]) + '</g>';
-    }
-    // 50 SNOW DOTS — SLOW
-    for (var k = 0; k < 50; k++) {
-      var sx = Math.floor(rnd() * 1000), sy = Math.floor(rnd() * 600), sr = (2 + rnd() * 3).toFixed(1), sd = (14 + rnd() * 8).toFixed(1), sdelay = (-rnd() * 8).toFixed(1);
-      s += '<circle cx="' + sx + '" cy="' + sy + '" r="' + sr + '" fill="#fff" opacity=".9"><animate attributeName="cy" values="' + sy + ';700" dur="' + sd + 's" begin="' + sdelay + 's" repeatCount="indefinite"/></circle>';
-    }
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1000 600" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999;overflow:hidden">' + s + '</svg>';
-  }
-
-  /* ═══ ADD ONLY END ═══ */
-
   var css = function (svg) { return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")'; };
   var cache = null;
   window.XmasDeco = {
     on: function () {
       try {
-        if (!cache) cache = { g: css(garland()), t: css(tree()) };
+        if (!cache) cache = { g: css(garland()), t: 'url("/img/season/xmas-tree-float.webp")' };   // the floating tree is the animated tree picture
         var r = document.documentElement.style;
         r.setProperty('--xm-garland', cache.g); r.setProperty('--xm-tree', cache.t);
         document.documentElement.classList.add('xmas-deco');
-        // ADD ONLY: show dropping flowers
-        var old = document.getElementById('xm-falling'); if (old) old.remove();
-        var div = document.createElement('div'); div.id = 'xm-falling'; div.innerHTML = fallingFlowers(); document.body.appendChild(div);
-        var sky = document.getElementById('xm-sky-fx'); if (!sky) { sky = document.createElement('div'); sky.id = 'xm-sky-fx'; sky.setAttribute('aria-hidden', 'true'); sky.innerHTML = '<i class="xm-bolt"></i><i class="xm-bolt second"></i>'; document.body.appendChild(sky); }
       } catch (e) {}
     },
     off: function () {
-      try { var r = document.documentElement.style; r.removeProperty('--xm-garland'); r.removeProperty('--xm-tree'); document.documentElement.classList.remove('xmas-deco');
-        // ADD ONLY: hide dropping flowers
-        var old2 = document.getElementById('xm-falling'); if (old2) old2.remove(); var sky = document.getElementById('xm-sky-fx'); if (sky) sky.remove();
-      } catch (e) {}
+      try { var r = document.documentElement.style; r.removeProperty('--xm-garland'); r.removeProperty('--xm-tree'); document.documentElement.classList.remove('xmas-deco'); } catch (e) {}
     },
     _svg: { garland: garland, tree: tree }
   };
