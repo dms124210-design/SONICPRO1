@@ -379,11 +379,11 @@ function saveJsonFile(file, value) {
 // Persistent owner controls used by Admin → Page Management.
 const ADMIN_CONTROLS_FILE = path.join(DATA_DIR, 'admin-controls.json');
 const BUILTIN_STICKERS = [
-  { id: 'thanks', name: 'Thank you', src: '/stickers/thanks.svg?v=1', builtin: true },
-  { id: 'ok', name: 'Okay', src: '/stickers/ok.svg?v=1', builtin: true },
-  { id: 'lol', name: 'LOL', src: '/stickers/lol.svg?v=1', builtin: true },
-  { id: 'sorry', name: 'Sorry', src: '/stickers/sorry.svg?v=1', builtin: true },
-  { id: 'congrats', name: 'Congrats', src: '/stickers/congrats.svg?v=1', builtin: true }
+  { id: 'thanks', name: 'Thank you', src: '/assets/thanks.svg?v=1', builtin: true },
+  { id: 'ok', name: 'Okay', src: '/assets/ok.svg?v=1', builtin: true },
+  { id: 'lol', name: 'LOL', src: '/assets/lol.svg?v=1', builtin: true },
+  { id: 'sorry', name: 'Sorry', src: '/assets/sorry.svg?v=1', builtin: true },
+  { id: 'congrats', name: 'Congrats', src: '/assets/congrats.svg?v=1', builtin: true }
 ];
 const DEFAULT_ADMIN_CONTROLS = {
   pages: { channelReact: true, channelVote: true, manageBot: true, referEarn: true },
@@ -1998,7 +1998,10 @@ app.post('/api/profile/edit', requireUser, (req, res) => {
     u.phone = phone;
   }
   saveUsers();
-  res.json({ success: true, user: publicUser(u) });
+  const view = publicUser(u);
+  view.isFollowing = !!(req.account && Array.isArray(u.followers) && u.followers.includes(req.account.id));
+  view.isSelf = !!(req.account && req.account.id === u.id);
+  res.json({ success: true, user: view });
 });
 
 app.post('/api/profile/update', requireUser, (req, res) => {
@@ -2108,7 +2111,8 @@ app.get('/api/users/:username/cover', (req, res) => {
   res.type(match[1]); res.send(Buffer.from(match[2], 'base64'));
 });
 
-app.get('/api/users/:username', (req, res) => {
+app.get('/api/users/:username', (req, res, next) => {
+  req.account = currentUser(req) || null;
   const u = findUsername(req.params.username);
   if (!u) return res.status(404).json({ success: false, error: 'User not found' });
   res.json({ success: true, user: publicUser(u) });
@@ -2121,7 +2125,11 @@ app.post('/api/users/:username/follow', requireUser, (req, res) => {
   target.followers = Array.isArray(target.followers) ? target.followers : [];
   me.following = Array.isArray(me.following) ? me.following : [];
   const following = me.following.includes(target.id);
-  if (following) {
+  const want = typeof (req.body || {}).want === 'boolean' ? req.body.want : !following;
+  if (want === following) {
+    return res.json({ success: true, following, followersCount: target.followers.length, followingCount: me.following.length });
+  }
+  if (!want) {
     target.followers = target.followers.filter(id => id !== me.id);
     me.following = me.following.filter(id => id !== target.id);
   } else {
@@ -2130,7 +2138,7 @@ app.post('/api/users/:username/follow', requireUser, (req, res) => {
     addUserNotification(target, 'follower', 'New follower', '@' + me.username + ' started following you.', { username: me.username });
   }
   saveUsers();
-  res.json({ success: true, following: !following, followersCount: target.followers.length, followingCount: me.following.length });
+  res.json({ success: true, following: want, followersCount: target.followers.length, followingCount: me.following.length });
 });
 
 app.get('/api/users/:username/followers', (req, res) => {
@@ -3885,7 +3893,7 @@ app.get('/api/coins/packages', (req, res) => {
     provider: 'mpesa', providers: { mpesa: !!OWNER_MPESA_NUMBER },
     method: 'M-Pesa', paymentMethod: 'M-Pesa', mpesaNumber: OWNER_MPESA_NUMBER,
     symbol: PREMIUM_SYMBOL, currency: 'KES',
-    options: [COIN_COUNTRY],
+    options: WORLD_COUNTRIES.map(c => ({ ...c, base: PREMIUM_PRICE })),
     packages, custom: { ratePerCoin: COIN_RATE, minCoins: COIN_MIN } });
 });
 
@@ -4209,39 +4217,7 @@ app.post('/api/autoreact/delete', requireUser, (req, res) => {
 app.post('/api/channel-react', requireUser, handleChannelReact);
 app.post('/api/channel-react/send', requireUser, handleChannelReact);
 
-app.post('/api/channel-react/send', requireUser, async (req, res) => {
-  try {
-    const b = req.body || {};
-    const link = parseChannelLink(b.link || b.channelLink || b.postLink || b.url || '');
-    if (!link) return res.json({ success: false, error: 'Put a valid WhatsApp Channel Post Link.' });
-    let emojis = b.emojis || b.reactions || [];
-    if (typeof emojis === 'string') emojis = emojis.split(',').map(x => x.trim()).filter(Boolean);
-    if (!Array.isArray(emojis) || !emojis.length) emojis = ['❤️', '👍', '😮', '🙏', '😂'];
-    emojis = emojis.slice(0, 5);
-    const count = Math.min(1000, Math.max(1, Number(b.count || b.amount || 1000)));
-    const isPremium = isPremiumUser(req.account);
-    if (!isPremium) {
-      if (Number(req.account.coins || 0) < 1) return res.json({ success: false, error: 'Not enough KH coins. You need 1 KH coin.' });
-      req.account.coins = Number(req.account.coins || 0) - 1;
-      saveUsers();
-    }
-    const id = 'REACT' + Date.now();
-    const job = { id, userId: req.account.id, username: req.account.username, link, emojis, count, status: 'queued', createdAt: new Date().toISOString() };
-    channelReacts.push(job);
-    saveReactsList();
-    try {
-      await engineFetch('/api/channel-react', { method: 'POST', body: JSON.stringify({ link, emojis, count, userId: req.account.id }) });
-      job.status = 'sent';
-    } catch (e) {
-      job.status = 'queued';
-      job.note = 'Engine will process when online';
-    }
-    saveReactsList();
-    return res.json({ success: true, id, status: job.status, message: 'Reactions queued! ✅', coinsLeft: Number(req.account.coins || 0) });
-  } catch (e) {
-    return res.json({ success: false, error: 'Network error - try again.' });
-  }
-});
+
 
 app.post('/api/channel/follow', requireUser, async (req, res) => {
   try {
