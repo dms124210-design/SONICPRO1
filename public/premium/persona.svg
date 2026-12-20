@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
+<radialGradient id="gl" cx=".25" cy=".2" r=".7"><stop offset="0" stop-color="#ffffff" stop-opacity=".35"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="gs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset="1" stop-color="#fff" stop-opacity=".10"/></linearGradient>
+<filter id="sh" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity=".28"/></filter>
+</defs>
+<rect width="640" height="400" fill="url(#bg)"/>
+<rect width="640" height="400" fill="url(#gl)"/>
+<circle cx="560" cy="70" r="120" fill="#fff" opacity=".07"/><circle cx="70" cy="360" r="140" fill="#000" opacity=".08"/>
+<g fill="#fff" opacity=".55"><circle cx="90" cy="70" r="3"/><circle cx="540" cy="330" r="2.5"/><circle cx="600" cy="200" r="2"/><circle cx="40" cy="210" r="2"/><path d="M500 52l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><path d="M118 300l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/></g>
+<g filter="url(#sh)"><rect x="170" y="90" width="300" height="220" rx="22" fill="url(#gs)" stroke="#fff" stroke-opacity=".45" stroke-width="2"/><path d="M250 140c40-16 100-16 140 0 0 70-20 120-70 130-50-10-70-60-70-130z" fill="#fff"/><path d="M280 186q12-12 24 0M336 186q12-12 24 0" stroke="#a855f7" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M290 226q30 26 60 0" stroke="#a855f7" stroke-width="7" fill="none" stroke-linecap="round"/><g fill="#fff"><path d="M470 110l7 18 18 7-18 7-7 18-7-18-18-7 18-7z"/><path d="M180 270l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/></g><rect x="400" y="248" width="96" height="40" rx="20" fill="#fff"/><text x="448" y="274" text-anchor="middle" font-family="Poppins, 'Segoe UI', Arial, sans-serif" font-size="17" font-weight="800" fill="#a855f7">AI ✨</text></g>
+</svg>
