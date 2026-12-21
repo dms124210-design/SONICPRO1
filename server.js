@@ -205,7 +205,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.use((req, res, next) => {
   const host = req.hostname || '';
-  if (req.method === 'GET' && !req.path.startsWith('/api/') && host !== 'sonicpro-com.vercel.app' && host.endsWith('.vercel.app')) {
+  if (req.method === 'GET' && host !== 'sonicpro-com.vercel.app' && host.endsWith('.vercel.app')) {
     return res.redirect(302, 'https://sonicpro-com.vercel.app' + req.originalUrl);
   }
   next();
@@ -213,7 +213,6 @@ app.use((req, res, next) => {
 app.use(cors());
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
-const PUBLIC_DIR = path.join(__dirname, 'public');
 // Only files inside public/ are web-accessible. Backend source and config stay private.
 app.use(express.static(PUBLIC_DIR, { index: false, setHeaders(res, filePath) {
   if (/\.(?:css|js|svg|png|webp|jpg|jpeg|woff2?)$/i.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=86400');
