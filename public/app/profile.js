@@ -345,7 +345,17 @@
         return '<button type="button" class="swatch tap' + (EH.accent() === k ? ' on' : '') + (prem && !u.isPremium ? ' lock' : '') + '" data-ac="' + k + '" style="background:' + bg + '" aria-label="' + k + '">' + (prem && !u.isPremium ? ic('lock') : ic('check')) + '</button>'; }).join('') : '';
       return '<div class="card"><div class="seg" data-theme><button data-th="dark" class="' + (EH.theme() === 'dark' ? 'on' : '') + '">Dark</button><button data-th="light" class="' + (EH.theme() === 'light' ? 'on' : '') + '">Light</button></div>' + (u ? '<div class="pf-t" style="margin:16px 0 4px">' + ic('sparkles') + ' App colour</div><div class="swatches">' + sw + '</div>' : '') + '<div class="row" style="margin-top:16px;padding:0"><div class="rt"><b>Liquid glass look</b><small>Frosted blur and glow. Off by default to keep the app smooth.</small></div><label class="sw"><input type="checkbox" data-glass' + (document.documentElement.classList.contains('lite') ? '' : ' checked') + '><i></i></label></div></div>';
     }
-    function wireTheme() { var gl = $('[data-glass]', body); if (gl) gl.onchange = function () { EH.ls.set('eh_glass', gl.checked ? '1' : '0'); document.documentElement.classList.toggle('lite', !gl.checked); EH.toast(gl.checked ? 'Liquid glass on' : 'Liquid glass off', 'ok'); }; $$('[data-th]', body).forEach(function (b) { b.onclick = function () { EH.setTheme(b.dataset.th); $$('[data-th]', body).forEach(function (x) { x.classList.toggle('on', x === b); }); }; }); }
+    function wireTheme() { $$('[data-ac]', body).forEach(function (b) { b.onclick = function () {
+      var accent = b.dataset.ac;
+      if ((accent === 'gold' || accent === 'aurora') && !(EH.user && EH.user.isPremium)) return EH.toast('This colour is for Premium users', 'er');
+      EH.api('/api/profile/accent', { method: 'POST', body: { accentColor: accent } }).then(function (d) {
+        if (!d || !d.success) return EH.toast((d && d.error) || 'Could not change colour', 'er');
+        if (EH.user) EH.user.accentColor = accent;
+        EH.ls.set('eh_accent', accent); EH.accent();
+        $$('[data-ac]', body).forEach(function (x) { x.classList.toggle('on', x === b); });
+        EH.toast('App colour updated', 'ok');
+      }).catch(function () { EH.toast('Could not change colour. Please try again.', 'er'); });
+    }; }); var gl = $('[data-glass]', body); if (gl) gl.onchange = function () { EH.ls.set('eh_glass', gl.checked ? '1' : '0'); document.documentElement.classList.toggle('lite', !gl.checked); EH.toast(gl.checked ? 'Liquid glass on' : 'Liquid glass off', 'ok'); }; $$('[data-th]', body).forEach(function (b) { b.onclick = function () { EH.setTheme(b.dataset.th); $$('[data-th]', body).forEach(function (x) { x.classList.toggle('on', x === b); }); }; }); }
 
     /* who looked at my profile: their pictures on the cover (the first in full, the others half hidden behind it); tap to see the list */
     function viewers() {
