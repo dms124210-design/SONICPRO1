@@ -3112,13 +3112,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 </style>
 
 </head>
-<body data-season="christmas"><style id="guest-pairing-only-style">
-/* Guests get the pairing surface only; all other dashboard content stays intact for signed-in users. */
-body.guest-pairing-only .dk-nav,body.guest-pairing-only #navRightAuthed,body.guest-pairing-only #bnav,body.guest-pairing-only #bnSheet,body.guest-pairing-only #bnOv,body.guest-pairing-only #proFab,body.guest-pairing-only #annFab,body.guest-pairing-only #newsTicker,body.guest-pairing-only footer,body.guest-pairing-only .eh-ad,body.guest-pairing-only .hero,body.guest-pairing-only #page-home .wrap>*:not(#deploy),body.guest-pairing-only #page-home .global-coin-pill{display:none!important}
-body.guest-pairing-only main .page:not(#page-home){display:none!important}
-body.guest-pairing-only #page-home .wrap{max-width:520px!important}
-body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!important}
-</style><script>try{var b=document.body,l=localStorage;b.setAttribute('data-accent',l.getItem('eh_accent')||'pink');b.setAttribute('data-theme',l.getItem('eh_theme')==='light'?'light':'dark');window.__EH_SEASON="christmas";l.setItem('eh_season',window.__EH_SEASON)}catch(e){}</script>
+<body data-season="christmas"><script>try{var b=document.body,l=localStorage;b.setAttribute('data-accent',l.getItem('eh_accent')||'pink');b.setAttribute('data-theme',l.getItem('eh_theme')==='light'?'light':'dark');window.__EH_SEASON="christmas";l.setItem('eh_season',window.__EH_SEASON)}catch(e){}</script>
 <!--==========================================-->
 <!-- LAYOUT: svg -->
 <!--==========================================-->
@@ -3253,7 +3247,7 @@ body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!importan
 <div class="page on" id="page-home">
   <!-- V7: coin balance pill — moved above the hero so it's the first thing visible under the header, sticky in place -->
   <div style="max-width:520px;margin:0 auto;padding:0 1.2rem">
-    <div class="global-coin-pill" style="display:none;justify-content:flex-end;position:fixed;left:0;right:0;top:calc(var(--hh) + var(--bh) + .6rem);max-width:520px;margin:0 auto;padding:0 1.2rem;z-index:900">
+    <div class="global-coin-pill auth-dashboard-only" style="display:none;justify-content:flex-end;position:fixed;left:0;right:0;top:calc(var(--hh) + var(--bh) + .6rem);max-width:520px;margin:0 auto;padding:0 1.2rem;z-index:900">
       <div class="coin-bar-pill">
         <span class="cr-coin">EH</span> <span class="gcp-val">0</span> EH coins
         <button class="bal-eye" style="padding:.1rem .25rem" onclick="A.toggleBalanceVisibility()" title="Hide balance"><i class="fas fa-eye gcp-eye-icon"></i></button>
@@ -3261,7 +3255,7 @@ body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!importan
       </div>
     </div>
   </div>
-  <div class="hero hero-bg">
+  <div class="hero hero-bg auth-dashboard-only">
     <div class="hero-badge"><i class="fas fa-bolt"></i> SONIC PRO Free</div>
     <h1>Deploy <span>SONIC PRO</span> Free</h1>
     <p>SONIC PRO (SONIC PRO Bot) — the free WhatsApp bot you deploy and manage from one dashboard. Reactions, Premium, and more — zero setup required.</p>
@@ -3313,6 +3307,7 @@ body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!importan
         <p style="font-size:.75rem;color:var(--t2);text-align:center;margin-top:.7rem" id="pairHint"><i class="fas fa-info-circle"></i> WhatsApp → Settings → Linked Devices → Link a Device</p>
       </div>
     </div>
+    <div id="signedInHomeSections" class="auth-dashboard-only" hidden>
     <div id="myBotsCard" style="display:none" class="card">
       <div class="ctitle"><i class="fas fa-robot"></i> My Bot Sessions</div>
       <div class="spaces-wrap" id="spacesWrap"></div>
@@ -3394,6 +3389,7 @@ body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!importan
       <div class="testi-dots" id="testiDots"></div>
     </div>
 
+  </div>
   </div>
 
 
@@ -4989,7 +4985,7 @@ body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!importan
   <div class="ms" id="loginModalMsg" data-login-context hidden></div>
   <div id="rememberedLogin" data-login-only style="display:none;margin-top:.4rem"></div>
   <div class="lg-btns" data-login-only>
-    <button type="button" class="lg-btn lg-google" disabled aria-disabled="true" title="Google sign-in is coming soon"><span class="lg-ic"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></span><span>Continue with Google <small class="lg-coming-soon">COMING SOON</small></span></button>
+    <button type="button" class="lg-btn lg-google" onclick="A.openOAuth('google')"><span class="lg-ic"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></span><span>Continue with Google</span></button>
     <button type="button" class="lg-btn lg-github" onclick="A.openOAuth('github')"><span class="lg-ic"><i class="fab fa-github"></i></span><span>Continue with GitHub</span></button>
   </div>
   <div class="lg-or" id="lgOr" data-login-only><span>OR CONTINUE WITH</span></div>
@@ -7674,13 +7670,12 @@ const A = {
     this._oauthReturn = _qs0.has('authCode') || _qs0.has('onboardToken') || _qs0.has('authError');
     this._authPending = this._oauthReturn || (!!this.token && !this.user);
     this._authReady = new Promise(r => { this._authDone = r; });
-    // Start in guest mode; a cached browser profile is not trusted until /api/me validates it.
-    this.user = null; this._syncGuestDashboard();
     setTimeout(() => this._settleAuth(), 12000);
     this._bnavSync();
     if (this._authPending) this._showLoad(this._oauthReturn ? 'Signing you in…' : undefined);   // coming back from Google / GitHub: show it is working, not a dead page
     this._meReady = this.token ? this._refreshUser() : Promise.resolve();
     this._loadMyBotsCard();
+    this._syncDashboardVisibility();
     this._startBotPoll();
     this._initAds();
     this._watchCards();
@@ -9486,27 +9481,26 @@ const A = {
   //==========================================
   _NEEDS_LOGIN: {
     channelreact: 'To use Reactions, you need to register or log in — choose a method below:',
-    channelvote: 'To use Channel Poll Voting, you need to register or log in — choose a method below:'
-  },
-  //==========================================
-  // Guest dashboard visibility: only the pairing surface is public.
-  //==========================================
-  _syncGuestDashboard() {
-    const guest = !this.user;
-    document.body.classList.toggle('guest-pairing-only', guest);
-    const card = document.getElementById('myBotsCard');
-    if (guest && card) card.style.display = 'none';
-    if (guest && this.currentPage && this.currentPage !== 'home') {
-      document.querySelectorAll('.page').forEach(p => p.classList.remove('on'));
-      document.getElementById('page-home')?.classList.add('on');
-      this.currentPage = 'home';
-    }
+    channelvote: 'To use Channel Poll Voting, you need to register or log in — choose a method below:',
+    profile: 'Sign in to view your account dashboard.',
+    user: 'Sign in to view account information.',
+    announcements: 'Sign in to view announcements.',
+    followers: 'Sign in to view follower tools.',
+    services: 'Sign in to view your services.',
+    apikeys: 'Sign in to view API keys.',
+    community: 'Sign in to access the community.',
+    botsite: 'Sign in to manage your bot site.',
+    search: 'Sign in to use dashboard search.',
+    notifs: 'Sign in to view notifications.',
+    managebot: 'Sign in to manage your bot.',
+    refer: 'Sign in to view referrals.',
+    premium: 'Sign in to view Premium and account options.',
+    admin: 'Sign in to access the admin dashboard.'
   },
   //==========================================
   // go()
   //==========================================
   go(id, guestView) {
-    if (!this.user && id !== 'home') { this._syncGuestDashboard(); id = 'home'; }
     setTimeout(() => document.querySelectorAll('#menuList a[data-pg]').forEach(x => x.classList.toggle('act', !!x.dataset.pg && x.dataset.pg === this.currentPage)), 60);
     if (!this.token && this._NEEDS_LOGIN[id] && !guestView) { this._afterLogin = id; this._openLoginModal(this._NEEDS_LOGIN[id]); return; }
     if (this.currentPage === 'community' && id !== 'community') this._chatLeave();
@@ -9601,7 +9595,7 @@ const A = {
   // _initHomeWidgetsOnce()
   //==========================================
   _initHomeWidgetsOnce() {
-    if (!this.user || this._homeWidgetsInit) return;
+    if (this._homeWidgetsInit) return;
     this._homeWidgetsInit = true;
     this._loadTestimonials();
     this._loadDeployStats();
@@ -10453,7 +10447,6 @@ const A = {
   // _loadStats()
   //==========================================
   async _loadStats() {
-  if (!this.user) { this.setConn(''); return; }
   this.setConn('warn');
   const botsEl = document.getElementById('statBots');
   const serversEl = document.getElementById('statSrv');
@@ -10736,13 +10729,28 @@ const A = {
     return id;
   },
 
+  // Keep non-pairing dashboard content private using the existing A.user/A.token state.
+  _syncDashboardVisibility() {
+    const signedIn = !!(this.token && this.user);
+    document.querySelectorAll('.auth-dashboard-only').forEach(el => {
+      el.hidden = !signedIn;
+      el.style.display = signedIn ? (el.classList.contains('global-coin-pill') ? 'flex' : '') : 'none';
+    });
+    document.querySelectorAll('[data-pg]').forEach(link => {
+      if (this._NEEDS_LOGIN && this._NEEDS_LOGIN[link.dataset.pg]) {
+        link.hidden = !signedIn;
+        link.style.display = signedIn ? '' : 'none';
+      }
+    });
+  },
+
   //==========================================
   // _loadMyBotsCard()
   //==========================================
   _loadMyBotsCard() {
   const hasSessions = this.localSess.length > 0;
   const isLoggedIn = !!this.user;
-  if (!isLoggedIn) {
+  if (!isLoggedIn && !hasSessions) {
     document.getElementById('myBotsCard').style.display = 'none';
     return;
   }
@@ -11199,10 +11207,6 @@ const A = {
   // us with ?authCode=... (a one-time code, swapped for the sign-in; see _handleOAuthRedirect, called from init()).
   //==========================================
   openOAuth(provider, loginHint) {
-    if (String(provider || '').toLowerCase() === 'google') {
-      this.toast('Google sign-in is coming soon.', 'info');
-      return;
-    }
     const params = new URLSearchParams();
     if (this._pendingRef) params.set('ref', this._pendingRef);
     // Came from the Reactions shareable link — round-trip through the
@@ -11521,10 +11525,8 @@ const A = {
         const data = await res.json();
         if (data.success) {
           this.user = data.user;
-          this._syncGuestDashboard();
           localStorage.setItem('eh_usr', JSON.stringify(this.user));
-          this._loadStats();
-          this._initHomeWidgetsOnce();
+          this._syncDashboardVisibility();
           if (this.user.needsUsername) this._askUsername();
           this._afterLoginUpgrade();
           this._herokuSoonAlert();
@@ -11726,7 +11728,7 @@ const A = {
     this._pushForget();   // this phone stops getting the account's notifications
     if (this.token && !silent) fetch('/api/logout', { method: 'POST', headers: { 'x-auth-token': this.token } }).catch(() => {});
     this.token = null; this.user = null;
-    this._syncGuestDashboard();
+    this._syncDashboardVisibility();
     localStorage.removeItem('eh_tok'); localStorage.removeItem('eh_usr');
     this._applyAccent(this.accentColor); this._syncPremiumUI();
     // the account's bots that were listed here come off with the account (ones paired here stay)
@@ -21364,8 +21366,3 @@ async function submitReportToTelegram(e) {
 <script src="/app/celebrate.js" defer></script>
 </body>
 </html>
-
-<style id="sonic-auth-provider-state">
-.lg-btn.lg-google:disabled{opacity:.72;cursor:not-allowed;filter:saturate(.65);box-shadow:none}
-.lg-coming-soon{display:inline-block;margin-left:.45rem;padding:.18rem .42rem;border-radius:999px;background:#303840;color:#d9e6ee;font-size:.62rem;font-weight:800;letter-spacing:.04em;vertical-align:middle}
-</style>
