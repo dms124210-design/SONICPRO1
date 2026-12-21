@@ -3112,7 +3112,13 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 </style>
 
 </head>
-<body data-season="christmas"><script>try{var b=document.body,l=localStorage;b.setAttribute('data-accent',l.getItem('eh_accent')||'pink');b.setAttribute('data-theme',l.getItem('eh_theme')==='light'?'light':'dark');window.__EH_SEASON="christmas";l.setItem('eh_season',window.__EH_SEASON)}catch(e){}</script>
+<body data-season="christmas"><style id="guest-pairing-only-style">
+/* Guests get the pairing surface only; all other dashboard content stays intact for signed-in users. */
+body.guest-pairing-only .dk-nav,body.guest-pairing-only #navRightAuthed,body.guest-pairing-only #bnav,body.guest-pairing-only #bnSheet,body.guest-pairing-only #bnOv,body.guest-pairing-only #proFab,body.guest-pairing-only #annFab,body.guest-pairing-only #newsTicker,body.guest-pairing-only footer,body.guest-pairing-only .eh-ad,body.guest-pairing-only .hero,body.guest-pairing-only #page-home .wrap>*:not(#deploy),body.guest-pairing-only #page-home .global-coin-pill{display:none!important}
+body.guest-pairing-only main .page:not(#page-home){display:none!important}
+body.guest-pairing-only #page-home .wrap{max-width:520px!important}
+body.guest-pairing-only #deploy{display:block!important;margin-top:1rem!important}
+</style><script>try{var b=document.body,l=localStorage;b.setAttribute('data-accent',l.getItem('eh_accent')||'pink');b.setAttribute('data-theme',l.getItem('eh_theme')==='light'?'light':'dark');window.__EH_SEASON="christmas";l.setItem('eh_season',window.__EH_SEASON)}catch(e){}</script>
 <!--==========================================-->
 <!-- LAYOUT: svg -->
 <!--==========================================-->
@@ -7668,6 +7674,8 @@ const A = {
     this._oauthReturn = _qs0.has('authCode') || _qs0.has('onboardToken') || _qs0.has('authError');
     this._authPending = this._oauthReturn || (!!this.token && !this.user);
     this._authReady = new Promise(r => { this._authDone = r; });
+    // Start in guest mode; a cached browser profile is not trusted until /api/me validates it.
+    this.user = null; this._syncGuestDashboard();
     setTimeout(() => this._settleAuth(), 12000);
     this._bnavSync();
     if (this._authPending) this._showLoad(this._oauthReturn ? 'Signing you in…' : undefined);   // coming back from Google / GitHub: show it is working, not a dead page
@@ -9481,9 +9489,24 @@ const A = {
     channelvote: 'To use Channel Poll Voting, you need to register or log in — choose a method below:'
   },
   //==========================================
+  // Guest dashboard visibility: only the pairing surface is public.
+  //==========================================
+  _syncGuestDashboard() {
+    const guest = !this.user;
+    document.body.classList.toggle('guest-pairing-only', guest);
+    const card = document.getElementById('myBotsCard');
+    if (guest && card) card.style.display = 'none';
+    if (guest && this.currentPage && this.currentPage !== 'home') {
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('on'));
+      document.getElementById('page-home')?.classList.add('on');
+      this.currentPage = 'home';
+    }
+  },
+  //==========================================
   // go()
   //==========================================
   go(id, guestView) {
+    if (!this.user && id !== 'home') { this._syncGuestDashboard(); id = 'home'; }
     setTimeout(() => document.querySelectorAll('#menuList a[data-pg]').forEach(x => x.classList.toggle('act', !!x.dataset.pg && x.dataset.pg === this.currentPage)), 60);
     if (!this.token && this._NEEDS_LOGIN[id] && !guestView) { this._afterLogin = id; this._openLoginModal(this._NEEDS_LOGIN[id]); return; }
     if (this.currentPage === 'community' && id !== 'community') this._chatLeave();
@@ -9578,7 +9601,7 @@ const A = {
   // _initHomeWidgetsOnce()
   //==========================================
   _initHomeWidgetsOnce() {
-    if (this._homeWidgetsInit) return;
+    if (!this.user || this._homeWidgetsInit) return;
     this._homeWidgetsInit = true;
     this._loadTestimonials();
     this._loadDeployStats();
@@ -10430,6 +10453,7 @@ const A = {
   // _loadStats()
   //==========================================
   async _loadStats() {
+  if (!this.user) { this.setConn(''); return; }
   this.setConn('warn');
   const botsEl = document.getElementById('statBots');
   const serversEl = document.getElementById('statSrv');
@@ -10718,7 +10742,7 @@ const A = {
   _loadMyBotsCard() {
   const hasSessions = this.localSess.length > 0;
   const isLoggedIn = !!this.user;
-  if (!isLoggedIn && !hasSessions) {
+  if (!isLoggedIn) {
     document.getElementById('myBotsCard').style.display = 'none';
     return;
   }
@@ -11493,7 +11517,10 @@ const A = {
         const data = await res.json();
         if (data.success) {
           this.user = data.user;
+          this._syncGuestDashboard();
           localStorage.setItem('eh_usr', JSON.stringify(this.user));
+          this._loadStats();
+          this._initHomeWidgetsOnce();
           if (this.user.needsUsername) this._askUsername();
           this._afterLoginUpgrade();
           this._herokuSoonAlert();
@@ -11695,6 +11722,7 @@ const A = {
     this._pushForget();   // this phone stops getting the account's notifications
     if (this.token && !silent) fetch('/api/logout', { method: 'POST', headers: { 'x-auth-token': this.token } }).catch(() => {});
     this.token = null; this.user = null;
+    this._syncGuestDashboard();
     localStorage.removeItem('eh_tok'); localStorage.removeItem('eh_usr');
     this._applyAccent(this.accentColor); this._syncPremiumUI();
     // the account's bots that were listed here come off with the account (ones paired here stay)
