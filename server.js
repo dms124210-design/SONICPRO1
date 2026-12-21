@@ -212,13 +212,6 @@ async function hydrateSupabaseState(force = false) {
 
 const app = express();
 app.set('trust proxy', 1);
-app.use((req, res, next) => {
-  const host = req.hostname || '';
-  if (req.method === 'GET' && !req.path.startsWith('/api/') && host !== 'sonicpro-com.vercel.app' && host.endsWith('.vercel.app')) {
-    return res.redirect(302, 'https://sonicpro-com.vercel.app' + req.originalUrl);
-  }
-  next();
-});
 app.use(cors());
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -253,7 +246,8 @@ try {
   console.warn('[OAuth] oauth.config.json unavailable; using environment variables:', err.message);
 }
 const VERCEL_CONFIG = require('./vercel.config');
-const APP_URL = (process.env.APP_URL || ((process.env.VERCEL || process.env.NETLIFY) ? VERCEL_CONFIG.getVercelAppUrl() : '') || OAUTH_FILE_CONFIG.appUrl || 'https://sonicpro-com.vercel.app').replace(/\/+$/, '');
+// Use one canonical host. Set APP_URL to the production domain; otherwise use the current Vercel deployment host. No legacy-domain fallback.
+const APP_URL = String(process.env.APP_URL || VERCEL_CONFIG.getVercelAppUrl() || '').replace(/\/+$/, '');
 const JWT_SECRET = process.env.JWT_SECRET || PAIRING_CONFIG.JWT_SECRET;
 // Vercel functions are read-only except for /tmp. Local JSON is only a cache;
 // Supabase is the shared persistent store when configured.
@@ -1393,18 +1387,21 @@ app.post('/api/support/result', (req, res) => {
 function slugOK(s) { return /^[a-zA-Z0-9_]{3,20}$/.test(s || ''); }
 function findUsername(s) { const wanted = String(s || '').toLowerCase(); return users.find(u => String(u && u.username || '').toLowerCase() === wanted); }
 
-function oauth(provider) {
+function oauth(provider, req) {
   const p = provider.toUpperCase();
+  const configured = (APP_CONFIG.OAUTH && APP_CONFIG.OAUTH[provider]) || {};
   const fileProvider = OAUTH_FILE_CONFIG[provider] || {};
-  const rawId = process.env[p + '_CLIENT_ID'] || fileProvider.clientId || '';
-  const rawSecret = process.env[p + '_CLIENT_SECRET'] || fileProvider.clientSecret || '';
-  const id = String(rawId).startsWith('PASTE_') ? '' : rawId;
-  const secret = String(rawSecret).startsWith('PASTE_') ? '' : rawSecret;
-  return {
-    id,
-    secret,
-    callback: APP_URL + '/api/auth/' + provider + '/callback'
+  const clean = value => {
+    const v = String(value == null ? '' : value).trim().replace(/^['"]|['"]$/g, '');
+    return /^(?:undefined|null|none)$/i.test(v) || /^PASTE_/i.test(v) ? '' : v;
   };
+  const id = clean(process.env[p + '_CLIENT_ID'] || configured.clientId || fileProvider.clientId);
+  const secret = clean(process.env[p + '_CLIENT_SECRET'] || configured.clientSecret || fileProvider.clientSecret);
+  const forwardedHost = String(req && (req.headers['x-forwarded-host'] || req.headers.host) || '').split(',')[0].trim();
+  const forwardedProto = String(req && req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+  const requestOrigin = forwardedHost ? forwardedProto + '://' + forwardedHost : '';
+  const baseUrl = APP_URL || requestOrigin;
+  return { id, secret, callback: baseUrl ? baseUrl.replace(/\/+$/, '') + '/api/auth/' + provider + '/callback' : '' };
 }
 
 const resetTokens = new Map();
@@ -1855,8 +1852,9 @@ app.post('/api/auth/reset-password', async (req, res) => {
 app.get('/api/auth/:provider/start', (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
   if (!['google', 'github'].includes(provider)) return res.status(404).send('Unsupported provider');
-  const cfg = oauth(provider);
-  if (!APP_URL || !cfg.id || !cfg.secret) return res.status(503).type('text').send('Login is not configured.');
+  if (provider === 'google') return res.status(503).type('text').send('Google sign-in is coming soon.');
+  const cfg = oauth(provider, req);
+  if (!cfg.callback || !cfg.id || !cfg.secret) return res.status(503).type('text').send('GitHub sign-in is not configured for this domain yet.');
   const state = jwt.sign(
     { provider, nonce: crypto.randomBytes(16).toString('hex'), returnTo: req.query.returnTo === 'app' ? 'app' : 'site' },
     SECRET, { expiresIn: '10m' }
@@ -1881,11 +1879,12 @@ app.get('/api/auth/:provider/callback', async (req, res) => {
   const fail = msg => res.redirect(returnPath + '?authError=' + encodeURIComponent(msg));
   try {
     if (!['google', 'github'].includes(provider)) return res.status(404).send('Unsupported provider');
+    if (provider === 'google') return fail('Google sign-in is coming soon.');
     const st = jwt.verify(String(req.query.state || ''), SECRET);
     returnPath = st.returnTo === 'app' ? '/app.html' : '/';
     if (st.provider !== provider) return fail('Sign-in state mismatch.');
     if (req.query.error || !req.query.code) return fail('Sign-in was cancelled.');
-    const cfg = oauth(provider);
+    const cfg = oauth(provider, req);
     const tr = await fetch(provider === 'google' ? 'https://oauth2.googleapis.com/token' : 'https://github.com/login/oauth/access_token', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
