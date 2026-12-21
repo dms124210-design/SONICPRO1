@@ -244,7 +244,7 @@ try {
   console.warn('[OAuth] oauth.config.json unavailable; using environment variables:', err.message);
 }
 const VERCEL_CONFIG = require('./vercel.config');
-const APP_URL = (process.env.APP_URL || ((process.env.VERCEL || process.env.NETLIFY) ? VERCEL_CONFIG.getVercelAppUrl() : '') || OAUTH_FILE_CONFIG.appUrl || 'kingmd-v4-254.up.railway.app').replace(/\/+$/, '');
+const APP_URL = (process.env.APP_URL || ((process.env.VERCEL || process.env.NETLIFY) ? VERCEL_CONFIG.getVercelAppUrl() : '') || OAUTH_FILE_CONFIG.appUrl || 'https://sonicpro-com.vercel.app').replace(/\/+$/, '');
 const JWT_SECRET = process.env.JWT_SECRET || PAIRING_CONFIG.JWT_SECRET;
 // Vercel functions are read-only except for /tmp. Local JSON is only a cache;
 // Supabase is the shared persistent store when configured.
@@ -295,7 +295,7 @@ function refreshServerUrls() {
     .map(x => String(x.url).replace(/\/+$/, ''));
 }
 refreshServerUrls();
-const ENGINE_URL = ENGINE_URLS[0] || 'https://kingmd-v2.up.railway.app';
+const ENGINE_URL = ENGINE_URLS[0] || 'kingmd-v4-254.up.railway.app','https://kingmd-v2.up.railway.app';
 // Rotate the first server for every public pairing request. This spreads new
 // sessions across all enabled servers; failed/full servers are skipped and
 // the remaining servers are tried in the same rotated order.
@@ -359,7 +359,7 @@ function singleImage(field) {
 }
 const SECRET = JWT_SECRET || crypto.randomBytes(48).toString('hex');
 
-const SLOTS_PER_SERVER = Number(process.env.SLOTS_PER_SERVER || 15);
+const SLOTS_PER_SERVER = Number(process.env.SLOTS_PER_SERVER || 50);
 
 const FREE_SLOTS = 3;
 const PREMIUM_SLOTS = 6;
