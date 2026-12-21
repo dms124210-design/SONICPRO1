@@ -290,12 +290,21 @@ function refreshServerUrls() {
     const value = String(server.url).trim();
     server.url = (/^https?:\/\//i.test(value) ? value : 'https://' + value).replace(/\/+$/, '');
   }
+  // Collapse duplicate URLs (scheme/trailing-slash/case variants) so one engine
+  // cannot appear as multiple fleet rows or receive duplicate pairing attempts.
+  const seenUrls = new Set();
+  SERVER_LIST = SERVER_LIST.filter(server => {
+    if (!server || !server.url) return false;
+    const key = String(server.url).trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+    if (!key || seenUrls.has(key)) return false;
+    seenUrls.add(key); return true;
+  });
   ENGINE_URLS = SERVER_LIST
     .filter(x => x && x.enabled !== false && /^https:\/\//i.test(String(x.url || '')))
     .map(x => String(x.url).replace(/\/+$/, ''));
 }
 refreshServerUrls();
-const ENGINE_URL = ENGINE_URLS[0] || 'kingmd-v4-254.up.railway.app','https://kingmd-v2.up.railway.app';
+const ENGINE_URL = ENGINE_URLS[0] || 'https://kingmd-v4-254.up.railway.app';
 // Rotate the first server for every public pairing request. This spreads new
 // sessions across all enabled servers; failed/full servers are skipped and
 // the remaining servers are tried in the same rotated order.
@@ -2880,6 +2889,45 @@ function findManagedEngine(id) {
   const raw = String(id || '').trim();
   return SERVER_LIST.find((server, i) => server.id === raw || server.name === raw || ('server-' + (i + 1)) === raw || server.appName === raw);
 }
+
+// Admin fleet settings are persisted independently of a hosting-provider API.
+const FLEET_AUTO_FILE = path.join(DATA_DIR, 'fleet-auto.json');
+const FLEET_AUTO_DEFAULTS = { rotateEnabled: false, rotateDays: 5, createEnabled: false, createWhen: 3, createCount: 3, createBotsEach: 10 };
+function readFleetAuto() { return Object.assign({}, FLEET_AUTO_DEFAULTS, loadJsonFile(FLEET_AUTO_FILE, {}) || {}); }
+app.get('/api/admin/fleet-auto', requireUser, adminOnly, (req, res) => {
+  const settings = readFleetAuto();
+  res.json({ success: true, ...settings, accounts: [], serverAccounts: [] });
+});
+app.post('/api/admin/fleet-auto', requireUser, adminOnly, (req, res) => {
+  const settings = readFleetAuto(), body = req.body || {};
+  for (const key of ['rotateEnabled', 'createEnabled']) if (key in body) settings[key] = !!body[key];
+  for (const [key, min, max] of [['rotateDays',1,20],['createWhen',1,100],['createCount',1,20],['createBotsEach',1,1000]]) {
+    if (key in body) { const n = Number(body[key]); if (!Number.isFinite(n) || n < min || n > max) return res.status(400).json({success:false,error:key+' is out of range.'}); settings[key] = Math.floor(n); }
+  }
+  saveJsonFile(FLEET_AUTO_FILE, settings);
+  res.json({ success: true, ...settings, accounts: [], serverAccounts: [] });
+});
+
+// Admin-only direct pairing for diagnostics; normal users continue using /request-pairing.
+app.post('/api/admin/pair', requireUser, adminOnly, async (req, res) => {
+  const body = req.body || {}, phoneNumber = String(body.phoneNumber || '').replace(/\D/g, '');
+  if (!/^[1-9][0-9]{7,14}$/.test(phoneNumber)) return res.status(400).json({success:false,error:'Enter a valid international phone number.'});
+  const server = findManagedEngine(body.appName || body.serverId || body.server);
+  if (!server || server.enabled === false) return res.status(404).json({success:false,error:'Selected server is not enabled in the fleet.'});
+  try {
+    const data = await fetchFromEngine(server.url, '/api/pair', { method:'POST', body: JSON.stringify({ phoneNumber }), _timeoutMs:65000 });
+    return res.json({ success:true, pairingCode:data.pairingCode || data.code || '', server:server.name, serverId:server.id });
+  } catch (error) {
+    return res.status(error.status || 502).json({success:false,error:'Pairing failed on '+server.name+': '+String(error.message || error).slice(0,180)});
+  }
+});
+
+// These fleet relocation actions require provider-account ownership metadata which
+// this deployment does not have. Return an explicit capability response, not 404.
+app.get('/api/admin/servers/relocate-premium/plan', requireUser, adminOnly, (req,res) => res.status(501).json({success:false,supported:false,error:'Premium relocation planning is unavailable until hosting account metadata is connected.'}));
+app.post('/api/admin/servers/relocate-premium', requireUser, adminOnly, (req,res) => res.status(501).json({success:false,supported:false,error:'Premium relocation is unavailable until hosting account metadata is connected.'}));
+app.get('/api/admin/servers/relocate-premium/status', requireUser, adminOnly, (req,res) => res.json({success:true,working:false,waiting:0,message:'No relocation job is running.'}));
+app.post('/api/admin/servers/relocate-premium/cancel', requireUser, adminOnly, (req,res) => res.json({success:true,cancelled:false,message:'No relocation job is running.'}));
 
 // Capacity controls in the fleet UI use a dedicated route. Accept both the
 // registry ID and legacy labels such as server-1, then persist the new limit.

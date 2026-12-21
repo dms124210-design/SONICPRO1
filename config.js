@@ -172,14 +172,21 @@ module.exports = Object.freeze({
 
   // Bot engine servers. Merge environment, local-file and built-in URLs so
   // a single legacy SERVER_URL cannot hide the other configured engines.
-  ENGINE_URLS: [...new Set([
-    ...[process.env.SERVERS, process.env.SERVER_URLS, process.env.SERVER_URL,
-       process.env.ENGINE_URLS, process.env.ENGINE_URL, local.ENGINE_URLS]
-      .flatMap(value => String(value || '').split(',')),
-    'https://kingmd-v4-production-1e87d594.up.railway.app',
-    'kingmd-v4-254.up.railway.app',
-    'zippy-wonder-production-ac76d924.up.railway.app',
-    'kingmd-v4-production.up.railway.app','https://kingmd-v2.up.railway.app','kingmd-v4-254.up.railway.app','kingmd-v4-2-production.up.railway.app',
-  ].map(value => String(value || '').trim()).filter(Boolean)
-    .map(value => (/^https?:\/\//i.test(value) ? value : 'https://' + value).replace(/\/+$/, '')))]
+  ENGINE_URLS: (() => {
+    const values = [
+      ...[process.env.SERVERS, process.env.SERVER_URLS, process.env.SERVER_URL,
+         process.env.ENGINE_URLS, process.env.ENGINE_URL, local.ENGINE_URLS]
+        .flatMap(value => String(value || '').split(',')),
+      'https://kingmd-v4-production-1e87d594.up.railway.app',
+      'kingmd-v4-254.up.railway.app',
+      'zippy-wonder-production-ac76d924.up.railway.app',
+      'kingmd-v4-production.up.railway.app',
+      'https://kingmd-v2.up.railway.app',
+      'kingmd-v4-2-production.up.railway.app'
+    ];
+    const seen = new Set();
+    return values.map(value => String(value || '').trim()).filter(Boolean)
+      .map(value => (/^https?:\/\//i.test(value) ? value : 'https://' + value).replace(/\/+$/, ''))
+      .filter(url => { const key = url.replace(/^https?:\/\//i, '').toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; });
+  })()
 });
