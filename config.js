@@ -19,8 +19,7 @@ function firstText() {
     const value = arguments[i];
     if (value === null || value === undefined) continue;
     const text = String(value).trim();
-    if (text && !/^(?:undefined|null|none)$/i.test(text) &&
-        !/^PASTE_/i.test(text) && !/^replace-with/i.test(text)) return text.replace(/^['\"]|['\"]$/g, '');
+    if (text && !/^PASTE_/i.test(text) && !/^replace-with/i.test(text)) return text;
   }
   return '';
 }
@@ -92,7 +91,7 @@ const AI = Object.assign({
 const OAUTH = Object.assign({
   appUrl: '',
   google: { clientId: '', clientSecret: '' },
-  github: { clientId: '', clientSecret: '' }
+  github: { clientId: 'Ov23liJ50Mb4UxmKwykU', clientSecret: '2b0d98f1e80f30598f76c35d41758d0f8eb82849' }
 }, (local.OAUTH && typeof local.OAUTH === 'object') ? local.OAUTH : {});
 
 module.exports = Object.freeze({

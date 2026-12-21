@@ -1,11 +1,11 @@
 {
-  "appUrl": "",
+  "appUrl": "https://sonicpro-com.vercel.app",
   "google": {
-    "clientId": "",
+    "clientId": "PASTE_GOOGLE_CLIENT_ID_HERE",
     "clientSecret": ""
   },
   "github": {
-    "clientId": "",
-    "clientSecret": ""
+    "clientId": "Ov23liJ50Mb4UxmKwykU",
+    "clientSecret": "2b0d98f1e80f30598f76c35d41758d0f8eb82849"
   }
 }

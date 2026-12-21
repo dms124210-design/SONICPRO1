@@ -58,7 +58,7 @@ async function hydrateSupabaseState(force = false) {
   if (!force && Date.now() - supabaseHydrateAt < 1500) return;
   if (supabaseHydratePromise) return supabaseHydratePromise;
   supabaseHydratePromise = (async () => {
-    const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events','server-tombstones'];
+    const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events'];
     let { data, error } = await supabase.from(SUPABASE_STATE_TABLE).select('key,value').in('key', keys);
     // Some PostgREST versions reject a large encoded IN filter. Retry with a
     // plain table read (the shared state table is deliberately small) before
@@ -144,15 +144,6 @@ async function hydrateSupabaseState(force = false) {
     const cloudDeployCount = Number(state['deployment-count']);
     const safeDeployCount = Math.max(Number(lifetimeDeploymentCount) || 0, Number.isFinite(cloudDeployCount) ? cloudDeployCount : 0, uniqueBotsSafeCount());
     if (safeDeployCount !== Number(lifetimeDeploymentCount) || !Number.isFinite(cloudDeployCount)) { lifetimeDeploymentCount = safeDeployCount; saveLifetimeDeploymentCount(); }
-    if (Array.isArray(state['server-tombstones'])) {
-      const mergedTombstones = new Map();
-      for (const item of [...SERVER_TOMBSTONES, ...state['server-tombstones']]) {
-        const key = item && typeof item === 'object' ? (String(item.id || '') + '|' + String(item.urlKey || '')) : String(item);
-        if (key !== '|') mergedTombstones.set(key, item);
-      }
-      SERVER_TOMBSTONES = Array.from(mergedTombstones.values());
-      saveJsonFile(SERVER_TOMBSTONES_FILE, SERVER_TOMBSTONES);
-    }
     if (Array.isArray(state.servers)) {
       // Supabase may contain an older/partial server registry. Keep its admin
       // metadata (names, capacity, enabled flags) but merge in every configured
@@ -161,13 +152,13 @@ async function hydrateSupabaseState(force = false) {
       const keyFor = value => String(value || '').trim()
         .replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
       for (const saved of state.servers) {
-        if (!saved || !saved.url || serverWasDeleted(saved)) continue;
+        if (!saved || !saved.url) continue;
         const key = keyFor(saved.url);
         if (!key || merged.some(item => keyFor(item.url) === key)) continue;
         merged.push({ ...saved });
       }
       for (const configured of SERVER_LIST) {
-        if (!configured || !configured.url || serverWasDeleted(configured)) continue;
+        if (!configured || !configured.url) continue;
         const key = keyFor(configured.url);
         if (!key || merged.some(item => keyFor(item.url) === key)) continue;
         merged.push({ ...configured, id: uniqueServerId(String(configured.id || 'configured-server-' + (merged.length + 1)), merged) });
@@ -212,6 +203,13 @@ async function hydrateSupabaseState(force = false) {
 
 const app = express();
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  const host = req.hostname || '';
+  if (req.method === 'GET' && !req.path.startsWith('/api/') && host !== 'sonicpro-com.vercel.app' && host.endsWith('.vercel.app')) {
+    return res.redirect(302, 'https://sonicpro-com.vercel.app' + req.originalUrl);
+  }
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -246,8 +244,7 @@ try {
   console.warn('[OAuth] oauth.config.json unavailable; using environment variables:', err.message);
 }
 const VERCEL_CONFIG = require('./vercel.config');
-// Use one canonical host. Set APP_URL to the production domain; otherwise use the current Vercel deployment host. No legacy-domain fallback.
-const APP_URL = String(process.env.APP_URL || VERCEL_CONFIG.getVercelAppUrl() || '').replace(/\/+$/, '');
+const APP_URL = (process.env.APP_URL || ((process.env.VERCEL || process.env.NETLIFY) ? VERCEL_CONFIG.getVercelAppUrl() : '') || OAUTH_FILE_CONFIG.appUrl || 'https://sonicpro-com.vercel.app').replace(/\/+$/, '');
 const JWT_SECRET = process.env.JWT_SECRET || PAIRING_CONFIG.JWT_SECRET;
 // Vercel functions are read-only except for /tmp. Local JSON is only a cache;
 // Supabase is the shared persistent store when configured.
@@ -266,17 +263,6 @@ const DEFAULT_ENGINE_URLS = [...new Set([
   .map(s => (/^https?:\/\//i.test(s) ? s : 'https://' + s).replace(/\/+$/, '')))];
 let SERVER_LIST = loadJsonFile(SERVERS_FILE, null);
 if (!Array.isArray(SERVER_LIST)) SERVER_LIST = [];
-// Persist explicit deletions so configured defaults and stale cloud snapshots cannot resurrect them.
-const SERVER_TOMBSTONES_FILE = path.join(DATA_DIR, 'server-tombstones.json');
-let SERVER_TOMBSTONES = loadJsonFile(SERVER_TOMBSTONES_FILE, []);
-if (!Array.isArray(SERVER_TOMBSTONES)) SERVER_TOMBSTONES = [];
-const serverUrlKey = value => String(value || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
-function serverWasDeleted(server) {
-  const id = String(server && server.id || '');
-  const url = serverUrlKey(server && server.url);
-  return SERVER_TOMBSTONES.some(x => (x && typeof x === 'object') ? (String(x.id || '') === id || (url && String(x.urlKey || '') === url)) : String(x) === id || String(x) === url);
-}
-function saveServerTombstones() { saveJsonFile(SERVER_TOMBSTONES_FILE, SERVER_TOMBSTONES); persistSupabaseState('server-tombstones', SERVER_TOMBSTONES).catch(error => console.error('[Servers] Tombstone cloud save failed:', error.message || error)); }
 // Keep existing admin settings, but make sure every configured default engine
 // is present. Older saved servers.json files must not hide newly configured engines.
 function uniqueServerId(base, list = SERVER_LIST) {
@@ -285,14 +271,13 @@ function uniqueServerId(base, list = SERVER_LIST) {
   return id;
 }
 for (const [i, url] of DEFAULT_ENGINE_URLS.entries()) {
-  if (serverWasDeleted({ url })) continue;
   if (!SERVER_LIST.some(x => x && String(x.url || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase() === url.replace(/^https?:\/\//i, '').toLowerCase())) {
     SERVER_LIST.push({ id: uniqueServerId('configured-server-' + (i + 1)), name: 'KING MD Server ' + (i + 1), url,
       capacity: Number(process.env.SLOTS_PER_SERVER || 25), enabled: true, createdAt: new Date().toISOString() });
   }
 }
-if (!SERVER_LIST.length && !DEFAULT_ENGINE_URLS.every(url => serverWasDeleted({ url }))) {
-  SERVER_LIST = DEFAULT_ENGINE_URLS.filter(url => !serverWasDeleted({ url })).map((url, i) => ({ id: 'server-' + (i + 1), name: 'KING MD Server ' + (i + 1), url,
+if (!SERVER_LIST.length) {
+  SERVER_LIST = DEFAULT_ENGINE_URLS.map((url, i) => ({ id: 'server-' + (i + 1), name: 'KING MD Server ' + (i + 1), url,
     capacity: Number(process.env.SLOTS_PER_SERVER || 25), enabled: true, createdAt: new Date().toISOString() }));
 }
 saveJsonFile(SERVERS_FILE, SERVER_LIST);
@@ -1046,7 +1031,7 @@ app.post('/api/admin/private-support/:userId', requireUser, requireReportAdmin, 
 });
 
 // Announcements power the home ticker, What's New admin panel and Change Log.
-app.get('/api/announcements', requireUser, (req,res)=>{
+app.get('/api/announcements', (req,res)=>{
   const active=announcements.filter(x=>x.active!==false);
   res.json({success:true,items:active.map(x=>({id:x.id,type:x.type,title:x.title,body:x.body,version:x.version,date:x.createdAt})),features:active.filter(x=>x.type==='feature').map(x=>({id:x.id,title:x.title,body:x.body})),changelog:active.filter(x=>x.type==='changelog').map(x=>({id:x.id,title:x.title,body:x.body,version:x.version,date:x.createdAt}))});
 });
@@ -1387,21 +1372,18 @@ app.post('/api/support/result', (req, res) => {
 function slugOK(s) { return /^[a-zA-Z0-9_]{3,20}$/.test(s || ''); }
 function findUsername(s) { const wanted = String(s || '').toLowerCase(); return users.find(u => String(u && u.username || '').toLowerCase() === wanted); }
 
-function oauth(provider, req) {
+function oauth(provider) {
   const p = provider.toUpperCase();
-  const configured = (APP_CONFIG.OAUTH && APP_CONFIG.OAUTH[provider]) || {};
   const fileProvider = OAUTH_FILE_CONFIG[provider] || {};
-  const clean = value => {
-    const v = String(value == null ? '' : value).trim().replace(/^['"]|['"]$/g, '');
-    return /^(?:undefined|null|none)$/i.test(v) || /^PASTE_/i.test(v) ? '' : v;
+  const rawId = process.env[p + '_CLIENT_ID'] || fileProvider.clientId || '';
+  const rawSecret = process.env[p + '_CLIENT_SECRET'] || fileProvider.clientSecret || '';
+  const id = String(rawId).startsWith('PASTE_') ? '' : rawId;
+  const secret = String(rawSecret).startsWith('PASTE_') ? '' : rawSecret;
+  return {
+    id,
+    secret,
+    callback: APP_URL + '/api/auth/' + provider + '/callback'
   };
-  const id = clean(process.env[p + '_CLIENT_ID'] || configured.clientId || fileProvider.clientId);
-  const secret = clean(process.env[p + '_CLIENT_SECRET'] || configured.clientSecret || fileProvider.clientSecret);
-  const forwardedHost = String(req && (req.headers['x-forwarded-host'] || req.headers.host) || '').split(',')[0].trim();
-  const forwardedProto = String(req && req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
-  const requestOrigin = forwardedHost ? forwardedProto + '://' + forwardedHost : '';
-  const baseUrl = APP_URL || requestOrigin;
-  return { id, secret, callback: baseUrl ? baseUrl.replace(/\/+$/, '') + '/api/auth/' + provider + '/callback' : '' };
 }
 
 const resetTokens = new Map();
@@ -1852,9 +1834,8 @@ app.post('/api/auth/reset-password', async (req, res) => {
 app.get('/api/auth/:provider/start', (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
   if (!['google', 'github'].includes(provider)) return res.status(404).send('Unsupported provider');
-  if (provider === 'google') return res.status(503).type('text').send('Google sign-in is coming soon.');
-  const cfg = oauth(provider, req);
-  if (!cfg.callback || !cfg.id || !cfg.secret) return res.status(503).type('text').send('GitHub sign-in is not configured for this domain yet.');
+  const cfg = oauth(provider);
+  if (!APP_URL || !cfg.id || !cfg.secret) return res.status(503).type('text').send('Login is not configured.');
   const state = jwt.sign(
     { provider, nonce: crypto.randomBytes(16).toString('hex'), returnTo: req.query.returnTo === 'app' ? 'app' : 'site' },
     SECRET, { expiresIn: '10m' }
@@ -1879,12 +1860,11 @@ app.get('/api/auth/:provider/callback', async (req, res) => {
   const fail = msg => res.redirect(returnPath + '?authError=' + encodeURIComponent(msg));
   try {
     if (!['google', 'github'].includes(provider)) return res.status(404).send('Unsupported provider');
-    if (provider === 'google') return fail('Google sign-in is coming soon.');
     const st = jwt.verify(String(req.query.state || ''), SECRET);
     returnPath = st.returnTo === 'app' ? '/app.html' : '/';
     if (st.provider !== provider) return fail('Sign-in state mismatch.');
     if (req.query.error || !req.query.code) return fail('Sign-in was cancelled.');
-    const cfg = oauth(provider, req);
+    const cfg = oauth(provider);
     const tr = await fetch(provider === 'google' ? 'https://oauth2.googleapis.com/token' : 'https://github.com/login/oauth/access_token', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -2858,8 +2838,6 @@ function handleAddServer(req, res) {
   }
   const server = { id: 'srv_' + crypto.randomBytes(8).toString('hex'), name: name || 'KING MD Server',
     url, capacity, enabled: true, createdAt: new Date().toISOString() };
-  SERVER_TOMBSTONES = SERVER_TOMBSTONES.filter(x => String(x && x.urlKey || x) !== serverUrlKey(url));
-  saveServerTombstones();
   SERVER_LIST.push(server);
   try { saveServers(); }
   catch (e) { SERVER_LIST = SERVER_LIST.filter(x => x.id !== server.id); return res.status(500).json({ success: false, error: 'Could not save server: ' + e.message }); }
@@ -2870,10 +2848,8 @@ app.post('/admin/servers/add', requireUser, adminOnly, handleAddServer);
 
 function handleDeleteServer(req, res) {
   const before = SERVER_LIST.length;
-  const removed = SERVER_LIST.find(x => String(x.id) === String(req.params.id));
-  SERVER_LIST = SERVER_LIST.filter(x => String(x.id) !== String(req.params.id));
+  SERVER_LIST = SERVER_LIST.filter(x => x.id !== req.params.id);
   if (before === SERVER_LIST.length) return res.status(404).json({ success: false, error: 'Server not found.' });
-  if (removed) { SERVER_TOMBSTONES.push({ id: String(removed.id || ''), urlKey: serverUrlKey(removed.url), deletedAt: new Date().toISOString() }); saveServerTombstones(); }
   saveServers();
   return res.json({ success: true, totalServers: SERVER_LIST.length });
 }
@@ -3035,9 +3011,9 @@ async function calcStatsLive() {
   }
 }
 
-app.get('/api/stats', requireUser, async (req, res) => { res.json({ success: true, ...(await calcStatsLive()) }); });
-app.get('/api/fleet', requireUser, async (req, res) => { res.json({ success: true, ...(await calcStatsLive()) }); });
-app.get('/api/public-stats', requireUser, async (req, res) => { res.json({ success: true, ...(await calcStatsLive()) }); });
+app.get('/api/stats', async (req, res) => { res.json({ success: true, ...(await calcStatsLive()) }); });
+app.get('/api/fleet', async (req, res) => { res.json({ success: true, ...(await calcStatsLive()) }); });
+app.get('/api/public-stats', async (req, res) => { res.json({ success: true, ...(await calcStatsLive()) }); });
 
 app.post('/api/admin/clean-duplicate-bots', requireUser, adminOnly, (req, res) => {
   const before = botRecords.length;
@@ -3046,7 +3022,6 @@ app.post('/api/admin/clean-duplicate-bots', requireUser, adminOnly, (req, res) =
 });
 
 app.get('/sessions', async (req, res) => {
-  if (!currentUser(req)) return res.json({ success: true, statusAvailable: true });
   const started = Date.now();
   const stats = await calcStatsLive();
   try {
@@ -3368,7 +3343,7 @@ app.post('/api/db-full/report', requireUser, (req, res) => {
   res.json({ success: true });
 });
 
-app.get('/api/stats/deploys', requireUser, async (_req, res) => {
+app.get('/api/stats/deploys', async (_req, res) => {
   await syncBotRecordsWithEngine();
   // Display day/month boundaries in Kenya time, and count immutable deployment
   // events rather than only bots that still happen to be connected.
@@ -3552,7 +3527,7 @@ app.post('/api/admin/season', requireUser, adminOnly, (req,res)=>{
   if(!allowed.includes(season)) return res.status(400).json({success:false,error:'Unknown seasonal theme.'});
   adminControls.season=season; saveAdminControls(); res.json({success:true,season});
 });
-app.get('/api/admin/stickers', requireUser, adminOnly, (req,res)=>res.json({success:true,stickers:adminControls.stickers.map(x=>({...x,src:x.src||x.image}))}));
+app.get('/api/admin/stickers', requireUser, adminOnly, (req,res)=>res.json({success:true,stickers:adminControls.stickers.map(x=>({...x,src:x.builtin ? '/assets/'+String(x.id).replace(/[^a-z0-9_-]/gi,'')+'.svg?v=1' : (x.src||x.image)}))}));
 app.post('/api/admin/stickers', requireUser, adminOnly, (req,res)=>{
   const b=req.body||{}, name=String(b.name||'').trim().slice(0,30), image=String(b.image||'');
   if(!name) return res.status(400).json({success:false,error:'Enter a sticker name.'});
@@ -4611,7 +4586,7 @@ function hasRedeemedGiftCode(account) {
   if (account?.hasRedeemedGiftCode) return true;
   return (redeemCodes || []).some(code => Array.isArray(code.usedBy) && code.usedBy.includes(account?.id));
 }
-app.get('/api/gifts/leaderboard', requireUser, (req,res) => {
+app.get('/api/gifts/leaderboard', (req,res) => {
   const period = String(req.query.period || 'daily').toLowerCase() === 'weekly' ? 'weekly' : 'daily';
   const allRows = giftLeaderboard(period).map(r => {
     const u = users.find(x => String(x.id) === String(r.userId));
@@ -4659,7 +4634,7 @@ function userDecorState(user) {
   const owned = Array.isArray(user && user.ownedDecorations) ? user.ownedDecorations : Array.isArray(user && user.decorOwned) ? user.decorOwned : [];
   return { owned, wearing: String(user && (user.avatarDecoration || user.decorWearing) || 'none'), coins: Number(user && user.coins || 0) };
 }
-app.get('/api/gifts/profile/:username', requireUser, (req, res) => {
+app.get('/api/gifts/profile/:username', (req, res) => {
   const username = String(req.params.username || '').toLowerCase();
   const target = users.find(u => String(u.username || '').toLowerCase() === username);
   if (!target) return res.status(404).json({ success: false, error: 'Profile not found.' });
@@ -4725,7 +4700,7 @@ app.get('/gifts/sound/:id.m4a', (req,res) => {
   if (!/^\d{3}$/.test(req.params.id)) return res.sendStatus(404);
   return res.sendFile(path.join(__dirname, 'public', 'assets', 'sounds', req.params.id + '.m4a'));
 });
-app.get('/api/gifts/catalog', requireUser, (req,res)=>{
+app.get('/api/gifts/catalog', (req,res)=>{
   try {
     const catalog = JSON.parse(fs.readFileSync(path.join(__dirname,'public','js','catalog-response.json'),'utf8'));
     return res.json(catalog);
@@ -4761,13 +4736,13 @@ app.get('/api/gifts/inbox', requireUser, (req, res) => {
     .slice(0, 30).map(g => giftEventForClient(g, req.account.id));
   res.json({ success: true, gifts });
 });
-app.get('/api/gifts/ann-queue', requireUser, (req, res) => {
+app.get('/api/gifts/ann-queue', (req, res) => {
   const account = currentUser(req), userId = account && account.id;
   const gifts = (v12Data.gifts || []).filter(g => (g.targetType === 'post' || g.postId) && g.status === 'accepted' && (!userId || !giftWasSeen(g, userId, 'ann')))
     .slice(0, 30).map(g => giftEventForClient(g, userId));
   res.json({ success: true, gifts });
 });
-app.post('/api/gifts/seen', requireUser, (req, res) => {
+app.post('/api/gifts/seen', (req, res) => {
   const account = currentUser(req);
   if (!account) return res.json({ success: true, updated: 0 });
   const body = req.body || {}, kind = body.kind === 'ann' ? 'ann' : 'inbox';
@@ -4788,7 +4763,7 @@ app.get('/api/gifts/event/:id', requireUser, (req, res) => {
     return res.status(404).json({ success: false, error: 'Gift not found.' });
   res.json({ success: true, gift: giftEventForClient(gift, req.account.id), isSender: String(gift.fromUserId) === String(req.account.id) });
 });
-app.get('/api/gifts/post/:postId', requireUser, (req, res) => {
+app.get('/api/gifts/post/:postId', (req, res) => {
   const post = (v12Data.posts || []).find(p => String(p.id) === String(req.params.postId));
   if (!post) return res.status(404).json({ success: false, error: 'Announcement not found.' });
   const totals = new Map();
@@ -4833,7 +4808,7 @@ app.post('/api/gifts/give', requireUser, (req,res) => {
   res.json({success:true,event,balance:req.account.coins,level:gifterProgress(req.account.id)});
 });
 
-app.get('/api/gifts/summary/:username', requireUser, (req,res)=>{
+app.get('/api/gifts/summary/:username', (req,res)=>{
   const u=users.find(x=>String(x.username||'').toLowerCase()===String(req.params.username||'').toLowerCase());
   if(!u) return res.status(404).json({success:false,error:'User not found.'});
   const sent=(v12Data.gifts||[]).filter(g=>g.fromUserId===u.id&&g.status==='accepted');
