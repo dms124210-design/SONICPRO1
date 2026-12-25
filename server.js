@@ -55,7 +55,10 @@ function persistSupabaseState(key, value) {
 }
 async function hydrateSupabaseState(force = false) {
   if (!supabase) return;
-  if (!force && Date.now() - supabaseHydrateAt < 1500) return;
+  // Each API request used to re-download every shared JSON state blob after only 1.5s.
+  // That includes community messages, private support and social/announcement history.
+  // Keep a short server-side freshness window instead; writes still persist immediately.
+  if (!force && Date.now() - supabaseHydrateAt < 30000) return;
   if (supabaseHydratePromise) return supabaseHydratePromise;
   supabaseHydratePromise = (async () => {
     const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events'];
@@ -1597,7 +1600,10 @@ app.post('/request-pairing', async (req, res) => {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-pair-bridge-key': PAIR_BRIDGE_KEY },
           body: JSON.stringify({ phoneNumber }),
-          signal: AbortSignal.timeout(65000)
+          // Vercel's configured function limit is 60s. Keep each upstream
+          // attempt bounded so one sleeping server cannot consume the whole
+          // invocation before the remaining configured engines are tried.
+          signal: AbortSignal.timeout(8000)
         });
         const j = await r.json().catch(() => ({}));
         if (r.status === 409 && j.code === 'ALREADY_CONNECTED') { upstream = r; data = j; usedEngine = base; break; }
