@@ -427,14 +427,14 @@ html.droid .av.lg{box-shadow:0 0 0 4px rgba(var(--p-rgb),.75)!important}
 @keyframes pfLikePop{0%{transform:scale(.6)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
 
 /* ── Announcements (channel) ── */
-.an-fab{position:absolute;left:16px;bottom:calc(var(--sab) + 92px);z-index:41;width:52px;height:52px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#7c3aed,#2b6bff);box-shadow:0 10px 24px -6px rgba(43,107,255,.6),inset 0 1px 0 rgba(255,255,255,.25);transition:transform .3s var(--spring),opacity .25s}
+.an-fab{position:absolute;left:16px;bottom:calc(var(--sab) + 92px);z-index:41;width:52px;height:52px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#ec4899,#db2777);box-shadow:0 10px 24px -6px rgba(219,39,119,.42),inset 0 1px 0 rgba(255,255,255,.25);transition:transform .3s var(--spring),opacity .25s}
 .an-fab .i{width:24px;height:24px}
 .an-fab.has{animation:anWig 3.2s ease-in-out infinite}
 @keyframes anWig{0%,86%,100%{transform:rotate(0)}89%{transform:rotate(-12deg)}92%{transform:rotate(10deg)}95%{transform:rotate(-6deg)}}
 .an-fab-n{position:absolute;top:-5px;right:-5px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#ef4444;color:#fff;font-size:11.5px;font-weight:900;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg)}
 .an-fab-n[hidden]{display:none}
 body:not(.on-tab) .an-fab,body[data-scr=chat] .an-fab,html.kb .an-fab{opacity:0;transform:scale(.6);pointer-events:none}
-.an-hero{display:flex;gap:12px;align-items:center;padding:14px;margin:4px 0 12px;border-radius:22px;background:linear-gradient(135deg,rgba(124,58,237,.14),rgba(43,107,255,.12));border:1px solid var(--line)}
+.an-hero{display:flex;gap:12px;align-items:center;padding:14px;margin:4px 0 12px;border-radius:22px;background:linear-gradient(135deg,rgba(236,72,153,.14),rgba(219,39,119,.07));border:1px solid var(--line)}
 .an-hero-av{width:52px;height:52px;border-radius:50%;overflow:hidden;flex:none;box-shadow:0 0 0 3px rgba(43,107,255,.25)}
 .an-hero-av img{width:100%;height:100%;object-fit:cover}
 .an-hero b{display:flex;align-items:center;gap:5px;font-size:16px}
@@ -457,7 +457,7 @@ body:not(.on-tab) .an-fab,body[data-scr=chat] .an-fab,html.kb .an-fab{opacity:0;
 .an-who{flex:1;min-width:0}
 .an-who b{display:flex;align-items:center;gap:5px;font-size:14.5px}
 .an-who small{display:block;color:var(--t2);font-size:12px;margin-top:1px}
-.an-tag{font-size:10px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:linear-gradient(135deg,#7c3aed,#2b6bff);padding:2px 6px;border-radius:6px}
+.an-tag{font-size:10px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:linear-gradient(135deg,#ec4899,#db2777);padding:2px 6px;border-radius:6px}
 .an-more .i{width:20px;height:20px}
 .an-tx{margin-top:10px;font-size:15px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tx)}
 .an-tx a.lk{color:var(--p2);font-weight:600}

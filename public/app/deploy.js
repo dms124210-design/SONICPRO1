@@ -271,7 +271,7 @@
         if (cfSite && !cf) { busy = false; btn.classList.remove('busy'); return null; }
         var bar = $('[data-bar]', body), fill = $('[data-fill]', body); bar.hidden = false; var prog = 0; fill.style.width = '0';
         var iv = setInterval(function () { prog = Math.min(90, prog + Math.random() * 15); fill.style.width = prog + '%'; }, 200);
-        return EH.api(pairMode === 'qr' ? '/request-qr' : '/request-pairing', { method: 'POST', timeout: 60000, body: pairMode === 'qr' ? { mode: 'qr', deviceId: EH.devId(), pairToken: pairToken } : { mode: 'code', confirmReplace: confirmReplace ? true : undefined, phoneNumber: phone, deviceId: EH.devId(), username: u ? u.username : null, pairToken: pairToken, cfToken: cf } }).then(function (r) {
+        return EH.api(pairMode === 'qr' ? '/request-qr' : '/request-pairing', { method: 'POST', timeout: 55000, body: pairMode === 'qr' ? { mode: 'qr', deviceId: EH.devId(), pairToken: pairToken } : { mode: 'code', confirmReplace: confirmReplace ? true : undefined, phoneNumber: phone, deviceId: EH.devId(), username: u ? u.username : null, pairToken: pairToken, cfToken: cf } }).then(function (r) {
           clearInterval(iv); fill.style.width = '100%'; pairToken = null; getToken(); if (cfId != null && window.turnstile) { try { window.turnstile.reset(cfId); } catch (e) {} } cfTok = null;
           setTimeout(function () { bar.hidden = true; fill.style.width = '0'; }, 450);
           var d = r.d || {}; busy = false; btn.classList.remove('busy');
