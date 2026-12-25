@@ -1654,7 +1654,7 @@ async function runDeployJob(job) {
           setDeployJob(job, { step: 'pairing', message: 'Generating pair code...' });
           const data = await withTimeout(fetchFromEngine(engine, '/api/pair', { method: 'POST', body: JSON.stringify({ phoneNumber: job.number }), _timeoutMs: DEPLOY_PAIR_TIMEOUT }), DEPLOY_PAIR_TIMEOUT + 1000, 'Pair code generation timed out');
           const compact = String(data.pairingCode || data.code || data.pairing_code || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-          if (!/^[0-9A-HJKMNP-TV-Z]{8}$/.test(compact)) throw new Error('The bot server did not return a valid pair code.');
+          if (compact !== 'SONICPRO' && !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(compact)) throw new Error('The bot server did not return a valid pair code.');
           const realCode = compact.slice(0, 4) + '-' + compact.slice(4);
           const account = users.find(u => String(u.id) === String(job.ownerId)) || null;
           const botPassword = getOrCreateBotPassword(job.number, account);
@@ -1776,7 +1776,7 @@ app.post('/request-pairing', async (req, res) => {
         if (r.status === 409 && j.code === 'ALREADY_CONNECTED') { upstream = r; data = j; usedEngine = base; break; }
         if (r.ok && j.success) {
           const candidateCode = String(j.pairingCode || j.code || j.pairing_code || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-          if (/^[0-9A-HJKMNP-TV-Z]{8}$/.test(candidateCode)) { upstream = r; data = j; usedEngine = base; break; }
+          if (candidateCode === 'SONICPRO' || /^[0-9A-HJKMNP-TV-Z]{8}$/.test(candidateCode)) { upstream = r; data = j; usedEngine = base; break; }
           // An engine can return HTTP 200 with an empty/stale code while
           // starting up. Fail over rather than rejecting the user's request.
           lastError = 'A bot server did not return a valid WhatsApp pairing code.';
@@ -1822,7 +1822,7 @@ app.post('/request-pairing', async (req, res) => {
     const compactPairingCode = rawPairingCode.replace(/[^A-Z0-9]/gi, '').toUpperCase();
     // Baileys returns a Crockford Base32 pairing code. Reject arbitrary/random
     // alphanumeric strings instead of showing a code WhatsApp cannot accept.
-    if (!/^[0-9A-HJKMNP-TV-Z]{8}$/.test(compactPairingCode)) {
+    if (compactPairingCode !== 'SONICPRO' && !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(compactPairingCode)) {
       return res.status(502).json({ success: false, error: 'The bot server did not return a valid WhatsApp pairing code. Please retry when the server is ready.' });
     }
     const realCode = compactPairingCode.slice(0, 4) + '-' + compactPairingCode.slice(4);
@@ -4671,23 +4671,23 @@ app.post('/api/botpanel/login', kingBotLoginHandler);
 app.post('/managebot/login', kingBotLoginHandler);
 app.post('/bot/login', kingBotLoginHandler);
 
-// Bot itself sends its password -> server saves it
-app.post('/api/bot/set-password-from-bot', async (req, res) => {
-  const b = req.body || {};
-  if (b.key !== PAIR_BRIDGE_KEY && b.bridgeKey !== PAIR_BRIDGE_KEY) return res.json({ success: false, error: 'Wrong key' });
-  const number = normalizePhone(b.number || b.botNumber || '');
-  const candidate = cleanBotPassword(b.password || b.botPassword || '');
-  if (!/^\d{8,15}$/.test(number) || !/^[A-HJKMNP-Z2-9]{8}$/.test(candidate)) return res.json({ success: false, error: 'Need number + valid 8-character password' });
-  // First write wins. Reconnects and retries can never rotate a bot's password.
-  let saved = cleanBotPassword(botPasswords[number] || '');
+// Bot servers may only READ the app/database's canonical password. They
+// never submit or choose a candidate password.
+async function canonicalBotPasswordRoute(req, res) {
+  const key = String(req.headers['x-pair-bridge-key'] || req.body?.key || '');
+  if (!PAIR_BRIDGE_KEY || key !== PAIR_BRIDGE_KEY) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const number = normalizePhone(req.query.number || req.body?.number || req.body?.botNumber || '');
+  if (!/^\d{8,15}$/.test(number)) return res.status(400).json({ success: false, error: 'Valid bot number required' });
   const rec = botRecords.find(x => normalizePhone(x.number) === number);
-  if (!/^[A-HJKMNP-Z2-9]{8}$/.test(saved) && rec && rec.botPassword) saved = cleanBotPassword(rec.botPassword);
-  if (!/^[A-HJKMNP-Z2-9]{8}$/.test(saved)) saved = candidate;
-  botPasswords[number] = saved;
-  saveBotPass();
-  if (rec && rec.botPassword !== saved) { rec.botPassword = saved; rec.updatedAt = new Date().toISOString(); saveJsonFile(BOTS_FILE, botRecords); }
-  return res.json({ success: true, password: saved, created: saved === candidate });
-});
+  if (!rec && !botPasswords[number]) return res.status(404).json({ success: false, error: 'Bot is not registered in the app yet' });
+  const owner = rec ? users.find(u => String(u.id) === String(rec.ownerId)) : null;
+  const password = getOrCreateBotPassword(number, owner);
+  await persistSupabaseState('bot_passwords', botPasswords);
+  return res.json({ success: true, number, password });
+}
+app.get('/api/bot/password', canonicalBotPasswordRoute);
+// Backward-compatible POST endpoint: ignore any bot-generated candidate.
+app.post('/api/bot/set-password-from-bot', canonicalBotPasswordRoute);
 
 async function returnSavedBotPassword(req, res) {
   const b = req.body || {};
