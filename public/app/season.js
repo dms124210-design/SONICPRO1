@@ -19,8 +19,8 @@
   var S = {
     christmas: { name: 'Christmas', icon: '🎄', title: 'Merry Christmas!', hi: '🎄 Merry Christmas from SONIC PRO!', p: '#dc2626', p2: '#16a34a', rgb: '220,38,38',
       fx: [
-         { kind: 'fall', glyphs: ['❄', '❅', '❆'], n: [18, 34], sz: [10, 20], dur: [9, 17], color: '#e0f2fe', glow: 'rgba(56,189,248,.9)' },
-         { kind: 'twinkle', glyphs: ['✦', '✧', '·', '★'], n: [9, 17], sz: [8, 16], dur: [3.5, 7], color: '#dbeafe', glow: 'rgba(147,197,253,.85)' }
+         { kind: 'fall', glyphs: ['❄', '❅', '❆'], n: [30, 58], sz: [10, 20], dur: [8, 16], color: '#e0f2fe', glow: 'rgba(56,189,248,.9)' },
+         { kind: 'twinkle', glyphs: ['✦', '✧', '·', '★'], n: [12, 24], sz: [8, 16], dur: [3.5, 7], color: '#dbeafe', glow: 'rgba(147,197,253,.85)' }
        ],
       hat: svg('<path d="M8 44C10 22 24 8 44 8c10 0 14 8 12 16-2 8 0 14 2 20Z" fill="#dc2626"/><path d="M10 40C14 28 22 18 34 12" stroke="#f87171" stroke-width="3" fill="none" opacity=".7"/><rect x="3" y="39" width="58" height="12" rx="6" fill="#fff"/><circle cx="50" cy="9" r="6.5" fill="#fff"/>'),
       edge: edge('<path d="M0 2Q14 11 28 2T56 2" stroke="#374151" stroke-width="1.3" fill="none"/><g><circle cx="14" cy="9" r="3.4" fill="#ef4444"/><circle cx="42" cy="9" r="3.4" fill="#22c55e"/><circle cx="28" cy="4.6" r="3.2" fill="#fbbf24"/><circle cx="1" cy="4.4" r="3.2" fill="#38bdf8"/><circle cx="55" cy="4.4" r="3.2" fill="#38bdf8"/></g><g fill="#fff" opacity=".6"><circle cx="13" cy="8" r="1"/><circle cx="41" cy="8" r="1"/><circle cx="27" cy="3.6" r="1"/></g>') },
@@ -85,7 +85,7 @@
   function fx(X, id) {
      if (!document.getElementById('sxNightStyle')) {
        var style = document.createElement('style'); style.id = 'sxNightStyle';
-       style.textContent = '#seasonFx .sx-night-sky{position:absolute;inset:0;pointer-events:none;overflow:hidden;color:#dbeafe;text-shadow:0 0 12px rgba(147,197,253,.8)}#seasonFx .sx-moon{position:absolute;top:9%;right:9%;font-size:42px;color:#fde68a;opacity:.48;filter:drop-shadow(0 0 12px rgba(253,230,138,.5))}#seasonFx .sx-star-a,#seasonFx .sx-star-b,#seasonFx .sx-star-c{position:absolute;opacity:.65;animation:sxNightTwinkle 3.8s ease-in-out infinite alternate}#seasonFx .sx-star-a{top:18%;right:27%;font-size:18px}#seasonFx .sx-star-b{top:31%;left:12%;font-size:14px;animation-delay:-1.4s}#seasonFx .sx-star-c{top:12%;left:42%;font-size:24px;animation-delay:-2.2s}@keyframes sxNightTwinkle{from{opacity:.22;transform:scale(.8)}to{opacity:.9;transform:scale(1.15)}}';
+       style.textContent = '#seasonFx .sx-night-sky{position:absolute;inset:0;pointer-events:none;overflow:hidden;color:#dbeafe;text-shadow:0 0 12px rgba(147,197,253,.8)}#seasonFx .sx-moon{position:absolute;top:7%;right:8%;font-size:58px;font-family:serif;line-height:1;color:#fff4b8;opacity:.82;filter:drop-shadow(0 0 8px rgba(253,230,138,.85)) drop-shadow(0 0 22px rgba(253,230,138,.5))}#seasonFx .sx-star-a,#seasonFx .sx-star-b,#seasonFx .sx-star-c{position:absolute;opacity:.65;animation:sxNightTwinkle 3.8s ease-in-out infinite alternate}#seasonFx .sx-star-a{top:18%;right:27%;font-size:18px}#seasonFx .sx-star-b{top:31%;left:12%;font-size:14px;animation-delay:-1.4s}#seasonFx .sx-star-c{top:12%;left:42%;font-size:24px;animation-delay:-2.2s}@keyframes sxNightTwinkle{from{opacity:.22;transform:scale(.8)}to{opacity:.9;transform:scale(1.15)}}';
        document.head.appendChild(style);
      }
     var old = document.getElementById('seasonFx'); if (old) old.remove();

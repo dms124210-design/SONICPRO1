@@ -259,7 +259,76 @@
         });
       }, 3000);
     }
+    function asyncPair(phone) {
+      if (busy) return;
+      var u = EH.user, b = EH.botSpaces(), btn = $('[data-go-btn]', body), bar = $('[data-bar]', body), fill = $('[data-fill]', body), statusEl = $('[data-deploy-status]', body);
+      var activeLocal = sess().filter(function (x) { return x.status === 'active'; }).length;
+      if (!u && activeLocal >= GUEST_SPACES) { EH.login('You have used your free spaces. Sign in for more space.'); return; }
+      if (u && b.used >= b.total) { EH.spaceFull(); return; }
+      busy = true; btn.classList.add('busy'); bar.hidden = false; fill.style.width = '8%';
+      if (!statusEl) { statusEl = document.createElement('div'); statusEl.dataset.deployStatus = '1'; statusEl.className = 'note'; statusEl.style.cssText = 'text-align:center;margin:8px 2px 10px;color:var(--t1)'; bar.parentNode.insertBefore(statusEl, bar); }
+      var key = 'eh_deploy_job_' + digits(phone), saved = EH.ls.get(key), started = Date.now(), pollTimer = null, jobId = saved || null;
+      var progress = function (d) {
+        var msg = d && d.message || 'Starting server...';
+        if (d && d.step === 'pairing') msg = 'Generating pair code...';
+        if (d && d.step === 'waiting_for_connection') msg = 'Waiting for connection...';
+        if (d && d.step === 'retrying') msg = 'Server is waking up, retrying...';
+        statusEl.textContent = msg;
+        var pct = d && d.status === 'ready' ? 100 : Math.min(92, 12 + Math.round((Date.now() - started) / 1100));
+        fill.style.width = pct + '%';
+      };
+      var finish = function () { busy = false; btn.classList.remove('busy'); clearTimeout(pollTimer); fill.style.width = '100%'; setTimeout(function () { bar.hidden = true; fill.style.width = '0'; if (statusEl) statusEl.remove(); }, 650); };
+      var friendlyError = function (d) {
+        if (d && d.code === 'NO_BOT_SPACE') return EH.spaceFull();
+        if (d && d.code === 'FROZEN') return EH.frozenSheet(d.reason);
+        if (d && d.errorCode === 'PAIR_EXPIRED') return EH.toast('Pair code expired, tap to get new code', 'er');
+        if (d && d.alreadyConnected) return EH.toast('Number already has active bot', 'ok');
+        EH.toast(d && d.message === 'Server is waking up, retrying...' ? 'Server is waking up, retrying...' : 'Could not generate a pair code. Please try again.', 'er');
+      };
+      var handle = function (d) {
+        if (!d) return;
+        progress(d);
+        if (d.status === 'ready' && d.pairingCode) {
+          EH.ls.del(key); finish();
+          var list = sess(), x = { phoneNumber: phone, timestamp: Date.now(), status: 'active', deviceId: EH.devId() }, i = -1;
+          list.forEach(function (v, k) { if (digits(v.phoneNumber) === phone) i = k; });
+          if (i >= 0) list[i] = x; else list.push(x); saveSess(list); online[phone] = 'pairing';
+          showCode(d.pairingCode, phone, d.expiresInMs); paintBots(); EH.buzz(25); EH.toast('Pairing code ready!', 'ok');
+          if (EH.user) EH.refreshUser().then(paintBots);
+          $('[data-phone]', body).value = '';
+          return;
+        }
+        if (d.status === 'already_connected' || d.alreadyConnected) { EH.ls.del(key); finish(); paintBots(); EH.toast('Number already has active bot', 'ok'); if (EH.user) EH.refreshUser().then(paintBots); return; }
+        if (d.status === 'failed') { EH.ls.del(key); finish(); friendlyError(d); return; }
+        pollTimer = setTimeout(poll, 2000);
+      };
+      var poll = function () {
+        if (!alive) return finish();
+        if (Date.now() - started > 90000) { finish(); EH.toast('Server is waking up, retrying...', 'warn'); return; }
+        if (!jobId) {
+          var go = pairToken ? Promise.resolve() : getToken();
+          go.then(function () { return cfEnsure(); }).then(function (cf) {
+            if (cfSite && !cf) { finish(); return; }
+            return EH.api('/deploy', { method: 'POST', timeout: 10000, body: { phoneNumber: phone, deviceId: EH.devId(), username: u ? u.username : null, pairToken: pairToken, cfToken: cf } });
+          }).then(function (r) {
+            if (!r) return;
+            pairToken = null; getToken(); if (cfId != null && window.turnstile) { try { window.turnstile.reset(cfId); } catch (e) {} } cfTok = null;
+            var d = r.d || {};
+            if (!r.ok && !d.jobId) { finish(); friendlyError(d); return; }
+            jobId = d.jobId; EH.ls.set(key, jobId); handle(d);
+          }).catch(function () { finish(); EH.toast('Could not reach the server. Please try again.', 'er'); });
+          return;
+        }
+        EH.api('/deploy/status/' + encodeURIComponent(jobId), { timeout: 90000 }).then(function (r) {
+          var d = r.d || {};
+          if (!r.ok && r.status === 404) { EH.ls.del(key); jobId = null; return poll(); }
+          handle(d);
+        }).catch(function () { pollTimer = setTimeout(poll, 2000); });
+      };
+      progress({ message: saved ? 'Resuming deployment...' : 'Starting server...' }); poll();
+    }
     function pair(phone, confirmReplace) {
+      if (pairMode !== 'qr') return asyncPair(phone);
       if (busy) return; var u = EH.user, b = EH.botSpaces();
       var activeLocal = sess().filter(function (s) { return s.status === 'active'; }).length;
       if (!u && activeLocal >= GUEST_SPACES) { EH.login('You have used your free spaces. Sign in for more space.'); return; }
