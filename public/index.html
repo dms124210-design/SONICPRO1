@@ -3111,6 +3111,37 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 #pairModeRow .pair-mode-btn:not(.is-selected):active { transform: translateY(1px); }
 </style>
 
+
+<style id="sonic-requested-ui-fixes">
+/* Compact auth controls: keep only the selected mode highlighted and use the same warm gold as Deploy for the main action. */
+#m-login .lg-mode{gap:.45rem;margin:.1rem 0 .65rem}
+#m-login .lg-mode button{min-height:34px;height:34px;padding:.35rem .55rem;border-radius:8px;font-size:.79rem;line-height:1}
+#m-login .lg-mode button:not(.on){background:rgba(255,255,255,.055);border-color:var(--bd);color:var(--t1);box-shadow:none}
+#m-login .lg-mode button.on{background:linear-gradient(135deg,#ff657f 0%,#ff2494 100%);border-color:#ff4b9a;color:#fff;box-shadow:0 3px 8px rgba(255,36,148,.2)}
+#m-login #lgEmailSubmit{min-height:38px;height:38px;padding:.45rem .85rem;margin-top:.08rem;border-radius:9px;background:linear-gradient(135deg,#f5b417,#f59e0b)!important;border:1px solid rgba(245,180,23,.75)!important;color:#211b12!important;font-size:.86rem;box-shadow:0 3px 8px rgba(245,180,23,.18)}
+#m-login #lgEmailSubmit:hover{filter:brightness(1.04)}
+#m-login #lgEmailSubmit:active{transform:translateY(1px);filter:brightness(.96)}
+#m-login .lg-btns{gap:.45rem}
+#m-login .lg-btn{min-height:38px;height:38px;padding:.45rem .7rem;border-radius:9px;font-size:.82rem}
+.ann-crow .ann-go{background:linear-gradient(135deg,#f5b417,#f59e0b)!important;border-color:rgba(245,180,23,.75)!important;color:#211b12!important;box-shadow:0 3px 8px rgba(245,180,23,.18)}
+.ann-crow .ann-go:hover{filter:brightness(1.04)}
+.ann-crow .ann-go:active{transform:translateY(1px);filter:brightness(.96)}
+/* Christmas sky sits behind the snow flakes; it is decorative and never intercepts taps. */
+#seasonFx .sx-xmas-sky{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+#seasonFx .sx-p{z-index:1}
+#seasonFx .sx-moon{position:absolute;top:7%;right:9%;font-style:normal;font-size:clamp(2.2rem,6vw,4.2rem);line-height:1;color:rgba(255,249,218,.72);text-shadow:0 0 24px rgba(255,244,190,.3);filter:drop-shadow(0 0 14px rgba(255,244,190,.22))}
+#seasonFx .sx-stars{position:absolute;top:13%;right:21%;color:rgba(226,239,255,.62);font-size:clamp(.75rem,1.7vw,1.15rem);letter-spacing:.9rem;white-space:pre;animation:sxSkyTwinkle 3.2s ease-in-out infinite}
+#seasonFx .sx-stars.s2{top:24%;right:7%;font-size:.7rem;letter-spacing:.45rem;animation-delay:-1.4s}
+#seasonFx .sx-stars.s3{top:9%;right:34%;font-size:.65rem;animation-delay:-2.1s}
+@keyframes sxSkyTwinkle{0%,100%{opacity:.35;transform:scale(.92)}50%{opacity:.9;transform:scale(1.08)}}
+#xmDeco .xsanta{position:absolute;left:99px;bottom:25px;width:48px;height:60px;display:block;transform:rotate(-5deg);filter:drop-shadow(0 4px 7px rgba(0,0,0,.4));animation:xmSantaBob 3.8s ease-in-out infinite}
+#xmDeco .xsanta svg{width:100%;height:100%;display:block}
+@keyframes xmSantaBob{0%,100%{transform:translateY(0) rotate(-5deg)}50%{transform:translateY(-4px) rotate(-2deg)}}
+body:not(.on-home) #xmDeco .xsanta{display:none}
+@media(max-width:900px){#xmDeco .xsanta{left:61px;bottom:calc(env(safe-area-inset-bottom,0px) + 78px);width:34px;height:44px}}
+@media(prefers-reduced-motion:reduce){#seasonFx .sx-stars,#xmDeco .xsanta{animation:none}}
+</style>
+
 </head>
 <body data-season="christmas"><script>try{var b=document.body,l=localStorage;b.setAttribute('data-accent',l.getItem('eh_accent')||'pink');b.setAttribute('data-theme',l.getItem('eh_theme')==='light'?'light':'dark');window.__EH_SEASON="christmas";l.setItem('eh_season',window.__EH_SEASON)}catch(e){}</script>
 <!--==========================================-->
@@ -3174,7 +3205,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
       <div>
         <div class="sm-name" id="smName">Guest</div>
         <div class="sm-role" id="smRole">Not logged in</div>
-        <div class="sm-coin" id="smCoinBadge"><span class="cr-coin">EH</span> <span>0</span></div>
+        <div class="sm-coin" id="smCoinBadge"><span class="cr-coin">SN</span> <span>0</span></div>
       </div>
     </div>
     <button class="sm-close" onclick="A.closeMenu()"><i class="fas fa-times"></i></button>
@@ -3249,7 +3280,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
   <div style="max-width:520px;margin:0 auto;padding:0 1.2rem">
     <div class="global-coin-pill auth-dashboard-only" style="display:none;justify-content:flex-end;position:fixed;left:0;right:0;top:calc(var(--hh) + var(--bh) + .6rem);max-width:520px;margin:0 auto;padding:0 1.2rem;z-index:900">
       <div class="coin-bar-pill">
-        <span class="cr-coin">EH</span> <span class="gcp-val">0</span> EH coins
+        <span class="cr-coin">SN</span> <span class="gcp-val">0</span> SN coins
         <button class="bal-eye" style="padding:.1rem .25rem" onclick="A.toggleBalanceVisibility()" title="Hide balance"><i class="fas fa-eye gcp-eye-icon"></i></button>
         <div class="cb-plus" onclick="A.openBuyCoins()" title="Top up coins"><i class="fas fa-plus"></i></div>
       </div>
@@ -3374,7 +3405,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
         <a class="fx-card" onclick="document.getElementById('pairForm')?.scrollIntoView({behavior:'smooth',block:'center'})"><img src="/features/deploy.svg" alt="" loading="lazy"><h3>Your own bot, free</h3><p>Pair your number with a code and your bot is live in seconds — 300+ commands, no hosting or coding.</p></a>
         <a class="fx-card" onclick="A.go('channelreact')"><img src="/features/chreact.svg" alt="" loading="lazy"><h3>Channel Reacts</h3><p>Send up to 1000+ reactions to any channel post, with the emojis you pick.</p></a>
         <a class="fx-card" onclick="A.go('channelvote')"><img src="/features/chvote.svg" alt="" loading="lazy"><h3>Poll Voting</h3><p>Send votes to any channel poll and push the option you want to the top.</p></a>
-        <a class="fx-card" onclick="A.go('refer');A.initReferPage()"><img src="/features/spin.svg" alt="" loading="lazy"><h3>Daily Spin &amp; Tasks</h3><p>Spin the wheel every day and finish easy tasks to win EH coins.</p></a>
+        <a class="fx-card" onclick="A.go('refer');A.initReferPage()"><img src="/features/spin.svg" alt="" loading="lazy"><h3>Daily Spin &amp; Tasks</h3><p>Spin the wheel every day and finish easy tasks to win SN coins.</p></a>
         <a class="fx-card" onclick="A.go('managebot');A.initManageBotPage()"><img src="/features/managebot.svg" alt="" loading="lazy"><h3>Manage Bot</h3><p>Switch features on and off, protect your groups and set your bot up — all from the site.</p></a>
         <a class="fx-card" onclick="A.go('premium')"><img src="/features/premium.svg" alt="" loading="lazy"><h3>Premium</h3><p>Your own bot name and picture, no watermarks, and Premium reacts and votes every day.</p></a>
         <a class="fx-card" onclick="A.go('community');A.loadChat()"><img src="/features/community.svg" alt="" loading="lazy"><h3>Community</h3><p>Ask questions, get help and share tips with other bot owners.</p></a>
@@ -3462,7 +3493,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
           <button class="btn bdr" id="deleteAccountBtn" style="font-size:.78rem;padding:.4rem .8rem;white-space:nowrap" onclick="A.openDeleteAccountModal()">Delete</button>
         </div>
       </div>
-      <div id="pt-referral" style="display:none"><div class="ref-box"><div style="font-weight:700;margin-bottom:.5rem"><i class="fas fa-gift" style="color:var(--p)"></i> Your Referral Link</div><div class="ref-link" id="refLinkBox">–</div><button class="btn bp bfw" style="margin-top:.7rem" onclick="A.copyRef()"><i class="fas fa-share-alt"></i> Share invite link</button></div><div style="margin-top:.9rem;padding:1rem;background:var(--bgg);border-radius:12px;border:1px solid var(--bd);font-size:.83rem;color:var(--t2);line-height:1.8">• Share your referral link with friends<br>• When a friend <strong style="color:var(--t0)">creates an account</strong> with your link, it counts as your referral<br>• Referral tasks in <a href="#" onclick="A.go('tasks');return false" style="color:var(--p);font-weight:700">Tasks</a> give you EH coins<br>• You have <strong id="refCount" style="color:var(--p)">0</strong> referrals so far<div style="margin-top:.7rem"><div style="font-size:.75rem;margin-bottom:.3rem">Progress to the next coin task:</div><div class="pbar"><div class="pfill" id="refProg" style="width:0%"></div></div><div id="refProgTxt" style="font-size:.73rem">0/5 referrals</div></div></div></div>
+      <div id="pt-referral" style="display:none"><div class="ref-box"><div style="font-weight:700;margin-bottom:.5rem"><i class="fas fa-gift" style="color:var(--p)"></i> Your Referral Link</div><div class="ref-link" id="refLinkBox">–</div><button class="btn bp bfw" style="margin-top:.7rem" onclick="A.copyRef()"><i class="fas fa-share-alt"></i> Share invite link</button></div><div style="margin-top:.9rem;padding:1rem;background:var(--bgg);border-radius:12px;border:1px solid var(--bd);font-size:.83rem;color:var(--t2);line-height:1.8">• Share your referral link with friends<br>• When a friend <strong style="color:var(--t0)">creates an account</strong> with your link, it counts as your referral<br>• Referral tasks in <a href="#" onclick="A.go('tasks');return false" style="color:var(--p);font-weight:700">Tasks</a> give you SN coins<br>• You have <strong id="refCount" style="color:var(--p)">0</strong> referrals so far<div style="margin-top:.7rem"><div style="font-size:.75rem;margin-bottom:.3rem">Progress to the next coin task:</div><div class="pbar"><div class="pfill" id="refProg" style="width:0%"></div></div><div id="refProgTxt" style="font-size:.73rem">0/5 referrals</div></div></div></div>
       <div id="pt-sessions" style="display:none"><div id="profSessBox"></div></div>
       <div id="pt-apikeys" style="display:none">
         <div class="ak-launch">
@@ -3971,7 +4002,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
           <div style="font-size:.82rem;color:var(--t2);margin-bottom:1rem;line-height:1.5">Pick what you are celebrating, the gift and when it ends. People see a celebration card after they log in and claim the gift once.</div>
           <div class="fg"><label class="fl">What are you celebrating?</label><input type="text" id="celTitle" class="fi" maxlength="80" placeholder="e.g. 20K followers!"></div>
           <div class="fg"><label class="fl">Message (optional)</label><input type="text" id="celMsg" class="fi" maxlength="300" placeholder="Thank you for being part of this"></div>
-          <div class="fg"><label class="fl">Gift</label><select id="celGift" class="fi" onchange="A.adminCelGiftUI()"><option value="coins">EH coins</option><option value="bot_space">Bot space</option><option value="premium">Premium (days)</option><option value="code">A redeem code</option></select></div>
+          <div class="fg"><label class="fl">Gift</label><select id="celGift" class="fi" onchange="A.adminCelGiftUI()"><option value="coins">SN coins</option><option value="bot_space">Bot space</option><option value="premium">Premium (days)</option><option value="code">A redeem code</option></select></div>
           <div class="fg" id="celAmtRow"><label class="fl" id="celAmtLbl">Amount of coins</label><input type="number" id="celAmt" class="fi" min="1" value="5"></div>
           <div class="fg" id="celCodeRow" style="display:none"><label class="fl">Redeem code to give out</label><input type="text" id="celCode" class="fi" placeholder="Create it in Redeem Codes first (enough uses for everyone)"></div>
           <div class="fg"><label class="fl">Who gets it?</label><select id="celAud" class="fi"><option value="all">New and existing users</option><option value="existing">Only existing users (joined before now)</option><option value="new">Only new users (join from now on)</option></select></div>
@@ -4364,7 +4395,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
             <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis">+<span id="mbpNumLbl"></span></div>
           </div>
           <div id="mbpCoinBox" style="display:none;align-items:center;gap:.3rem;background:rgba(var(--p-rgb),.15);color:var(--wa);padding:.3rem .65rem;border-radius:100px;font-weight:700;font-size:.8rem">
-            <span class="cr-coin">EH</span> <span id="mbpCoinVal">0</span>
+            <span class="cr-coin">SN</span> <span id="mbpCoinVal">0</span>
           </div>
           <button class="btn bs" style="padding:.35rem .8rem;font-size:.78rem" onclick="A.mbpLogout()"><i class="fas fa-sign-out-alt"></i> Logout</button>
         </div>
@@ -4480,7 +4511,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
   <div style="max-width:680px;margin:0 auto;padding:.9rem 1.2rem 0">
     <div class="global-coin-pill" style="display:none;justify-content:flex-end;position:fixed;left:0;right:0;top:calc(var(--hh) + var(--bh) + .6rem);max-width:520px;margin:0 auto;padding:0 1.2rem;z-index:900">
       <div class="coin-bar-pill">
-        <span class="cr-coin">EH</span> <span class="gcp-val">0</span> EH coins
+        <span class="cr-coin">SN</span> <span class="gcp-val">0</span> SN coins
         <button class="bal-eye" style="padding:.1rem .25rem" onclick="A.toggleBalanceVisibility()" title="Hide balance"><i class="fas fa-eye gcp-eye-icon"></i></button>
         <div class="cb-plus" onclick="A.openBuyCoins()" title="Top up coins"><i class="fas fa-plus"></i></div>
       </div>
@@ -4546,7 +4577,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
   <div style="max-width:680px;margin:0 auto;padding:.9rem 1.2rem 0">
     <div class="global-coin-pill" style="display:none;justify-content:flex-end;position:fixed;left:0;right:0;top:calc(var(--hh) + var(--bh) + .6rem);max-width:520px;margin:0 auto;padding:0 1.2rem;z-index:900">
       <div class="coin-bar-pill">
-        <span class="cr-coin">EH</span> <span class="gcp-val">0</span> EH coins
+        <span class="cr-coin">SN</span> <span class="gcp-val">0</span> SN coins
         <button class="bal-eye" style="padding:.1rem .25rem" onclick="A.toggleBalanceVisibility()" title="Hide balance"><i class="fas fa-eye gcp-eye-icon"></i></button>
         <div class="cb-plus" onclick="A.openBuyCoins()" title="Top up coins"><i class="fas fa-plus"></i></div>
       </div>
@@ -4578,7 +4609,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 <div class="fg eh-altcha-row"><altcha-widget id="crAltcha" challenge="/api/altcha/challenge" name="altcha" type="checkbox" workers="4"></altcha-widget></div>
         <div class="fg" id="crVerifyRow" style="display:none"><label class="fl">Security Check</label><div class="cf-wrap" id="crVerifyBox"></div></div>
         <div id="crUseModeRow" style="display:none;margin-bottom:.8rem"><div style="font-size:.78rem;color:var(--t2);margin-bottom:.4rem">How do you want to pay for this?</div><div style="display:flex;gap:1.2rem;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.88rem"><input type="radio" name="crUseMode" value="free" checked onchange="A.updateCoinBalance()"> Use a Premium use</label><label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.88rem"><input type="radio" name="crUseMode" value="coin" onchange="A.updateCoinBalance()"> Use coin balance instead</label></div></div>
-        <div id="crCostHint" style="font-size:.78rem;color:var(--t2);margin-bottom:.8rem;padding:.5rem .8rem;background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-radius:9px"><span class="cr-coin">EH</span> Cost: <strong style="color:var(--wa)">1–6 EH coins</strong> by amount (see prices below)</div><label id="crPayCoins" style="display:none;align-items:center;justify-content:space-between;gap:.8rem;margin:-.3rem 0 .8rem;padding:.55rem .8rem;border:1px solid var(--bd);border-radius:9px;font-size:.82rem;cursor:pointer"><span><b>Pay with coins instead</b><br><small style="color:var(--t2)">Keep your Premium uses for later</small></span><input type="checkbox" id="crPayCoinsIn" onchange="A.payCoins('cr', this.checked)" style="width:20px;height:20px;accent-color:var(--p)"></label>
+        <div id="crCostHint" style="font-size:.78rem;color:var(--t2);margin-bottom:.8rem;padding:.5rem .8rem;background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-radius:9px"><span class="cr-coin">SN</span> Cost: <strong style="color:var(--wa)">1–6 SN coins</strong> by amount (see prices below)</div><label id="crPayCoins" style="display:none;align-items:center;justify-content:space-between;gap:.8rem;margin:-.3rem 0 .8rem;padding:.55rem .8rem;border:1px solid var(--bd);border-radius:9px;font-size:.82rem;cursor:pointer"><span><b>Pay with coins instead</b><br><small style="color:var(--t2)">Keep your Premium uses for later</small></span><input type="checkbox" id="crPayCoinsIn" onchange="A.payCoins('cr', this.checked)" style="width:20px;height:20px;accent-color:var(--p)"></label>
         <button type="submit" class="btn bp bfw" id="crSubmitBtn"><i class="fas fa-paper-plane"></i> Send Reactions</button>
         <div id="crNote"></div>
       </form>
@@ -4830,7 +4861,7 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 <!--==========================================-->
 <div class="modal" id="m-spin"><div class="mc" style="max-width:420px;text-align:center;overflow:hidden">
   <button class="mc-close" onclick="A.closeM('spin')"><i class="fas fa-times"></i></button>
-  <div class="spin-head"><i class="fas fa-dharmachakra"></i><div><div class="mt" style="margin:0">Daily Spin</div><div class="ms" style="margin:0">One spin a day: win EH coins</div></div></div>
+  <div class="spin-head"><i class="fas fa-dharmachakra"></i><div><div class="mt" style="margin:0">Daily Spin</div><div class="ms" style="margin:0">One spin a day: win SN coins</div></div></div>
   <div class="spw-stage"><div class="spw" id="spw"><div class="spw-floor"></div><div class="spw-bezel"></div><div class="spw-wheel" id="spWheel"></div><div class="spw-gloss"></div><div class="spw-ptr"></div><button type="button" class="spw-hub" id="spBtn" onclick="A.doSpin()"><i class="fas fa-bolt"></i>START</button></div></div>
   <div id="spResult" style="min-height:3.2rem"></div>
 </div></div>
@@ -5070,9 +5101,9 @@ body.adm-app .toasts{left:12px;right:12px;bottom:calc(76px + var(--aa-sab));alig
 <!--==========================================-->
 <div class="modal" id="m-celebrate"><div class="mc" style="text-align:center">
   <button class="mc-close" onclick="A.closeM('celebrate')"><i class="fas fa-times"></i></button>
-  <div class="celebrate-coin"><span class="cr-coin" style="font-size:1.3rem">EH</span></div>
+  <div class="celebrate-coin"><span class="cr-coin" style="font-size:1.3rem">SN</span></div>
   <div class="mt" style="justify-content:center;font-size:1.3rem">+<span id="celebrateAmt">30</span> Coins!</div>
-  <div class="ms">Welcome to SONIC PRO — your EH coins are ready to use.</div>
+  <div class="ms">Welcome to SONIC PRO — your SN coins are ready to use.</div>
   <button class="btn bp bfw" style="margin-top:.6rem" onclick="A.closeM('celebrate')"><i class="fas fa-rocket"></i> Let's go!</button>
 </div></div>
 
@@ -5503,7 +5534,7 @@ const A = {
 
   //==========================================
   // _renderAdCoin()
-  // ── Watch ads for coins ── (5 ads = 1 EH coin, up to 2 a day; each ad must stay open a few seconds)
+  // ── Watch ads for coins ── (5 ads = 1 SN coin, up to 2 a day; each ad must stay open a few seconds)
   //==========================================
   _renderAdCoin() {
     const wrap = document.getElementById('adCoinWrap'), card = document.getElementById('adCoinCard');
@@ -5513,7 +5544,7 @@ const A = {
     wrap.style.display = '';
     clearInterval(this._adTick);
     const dots = Array.from({ length: a.perCoin }, (_, i) => `<span class="adc-dot${i < (a.done ? a.perCoin : a.progress) ? ' on' : ''}"></span>`).join('');
-    const head = `<div style="font-size:.78rem;color:var(--t2);line-height:1.5;margin-bottom:.6rem">Watch <b style="color:var(--t0)">${a.perCoin} ads</b> = <b style="color:var(--t0)">1 EH coin</b> · ${a.maxCoins === 1 ? 'only 1 coin a day' : 'up to ' + a.maxCoins + ' coins a day'} · keep each ad open ${a.wait} seconds.</div>
+    const head = `<div style="font-size:.78rem;color:var(--t2);line-height:1.5;margin-bottom:.6rem">Watch <b style="color:var(--t0)">${a.perCoin} ads</b> = <b style="color:var(--t0)">1 SN coin</b> · ${a.maxCoins === 1 ? 'only 1 coin a day' : 'up to ' + a.maxCoins + ' coins a day'} · keep each ad open ${a.wait} seconds.</div>
       <div class="adc-note"><i class="fas fa-arrow-up-right-from-square"></i><span>The ad opens an <b>outside website</b> in a new tab. We don't control that page, so please <b>don't enter any personal information</b> on it (passwords, card details, phone number or codes) and don't install anything from it. Keep it open for a few seconds, then come back here to claim.</span></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-bottom:.7rem"><div class="adc-dots">${dots}</div><div style="font-size:.74rem;color:var(--t2);white-space:nowrap">Today: <b style="color:var(--t0)">${a.coinsToday}/${a.maxCoins}</b> ${a.maxCoins === 1 ? 'coin' : 'coins'}</div></div>`;
     if (a.done) {
@@ -5580,7 +5611,7 @@ const A = {
         this._adOpen = null;
         if (this._tasksData) this._tasksData.adcoin = d.adcoin;
         if (this.user) this.user.coins = d.coins;
-        this.toast(d.earned ? '🎉 +1 EH coin!' : `Ad counted — ${d.adcoin.progress}/${d.adcoin.perCoin} for your next coin`, 'ok');
+        this.toast(d.earned ? '🎉 +1 SN coin!' : `Ad counted — ${d.adcoin.progress}/${d.adcoin.perCoin} for your next coin`, 'ok');
         this._renderCoinBar && this._renderCoinBar();
         this._renderAdCoin();
       } else {
@@ -5625,7 +5656,7 @@ const A = {
         <div style="display:flex;align-items:center;gap:.6rem;min-width:0;flex:1">
           <i class="fas ${sp.respin ? 'fa-rotate' : 'fa-dharmachakra'}" style="font-size:1.5rem;color:#f5b417;flex:none"></i>
           <div style="min-width:0"><div style="font-weight:800;font-size:.86rem">${sp.respin ? 'You have a respin!' : 'Your spin is ready!'}</div>
-          <div style="font-size:.72rem;color:var(--t2)">Spin once a day to win EH coins</div></div>
+          <div style="font-size:.72rem;color:var(--t2)">Spin once a day to win SN coins</div></div>
         </div>
         <button class="btn bp" style="padding:.45rem .9rem;font-size:.8rem;white-space:nowrap" onclick="A.openSpin()"><i class="fas fa-dharmachakra"></i> ${sp.respin ? 'Respin' : 'Spin now'}</button>
       </div>`;
@@ -5665,7 +5696,7 @@ const A = {
     try { d = JSON.parse(localStorage.getItem(this._tasksKey()) || 'null'); } catch (_) {}
     if (d && d.success !== false && d.spin) { this._tasksData = d; this._renderOneTimeTasks(); this._renderDailyTask(); this._renderAdCoin(); return; }
     const card = document.getElementById('dailyTaskCard');
-    if (card && !this._tasksData) card.innerHTML = `<div class="page-toggle-row" style="flex-wrap:wrap"><div style="display:flex;align-items:center;gap:.6rem;min-width:0;flex:1"><i class="fas fa-dharmachakra" style="font-size:1.5rem;color:#f5b417;flex:none"></i><div style="min-width:0"><div style="font-weight:800;font-size:.86rem">Daily spin</div><div style="font-size:.72rem;color:var(--t2)">Spin once a day to win EH coins</div></div></div><button class="btn bp" style="padding:.45rem .9rem;font-size:.8rem;white-space:nowrap" onclick="A.openSpin()"><i class="fas fa-dharmachakra"></i> Spin now</button></div>`;
+    if (card && !this._tasksData) card.innerHTML = `<div class="page-toggle-row" style="flex-wrap:wrap"><div style="display:flex;align-items:center;gap:.6rem;min-width:0;flex:1"><i class="fas fa-dharmachakra" style="font-size:1.5rem;color:#f5b417;flex:none"></i><div style="min-width:0"><div style="font-weight:800;font-size:.86rem">Daily spin</div><div style="font-size:.72rem;color:var(--t2)">Spin once a day to win SN coins</div></div></div><button class="btn bp" style="padding:.45rem .9rem;font-size:.8rem;white-space:nowrap" onclick="A.openSpin()"><i class="fas fa-dharmachakra"></i> Spin now</button></div>`;
   },
   //==========================================
   // _spinRot
@@ -6300,8 +6331,8 @@ const A = {
       ${row('Set your custom welcome message', 'Sent when someone joins a group where welcome is on (<b>.welcome on</b>), unless that group set its own with <b>.welcome set</b>. You can use {user} {group} {count} {desc} {rules} {date} {time}. Leave empty for the default.', { below: `<textarea id="mbpPremWelcome" class="fi" rows="4" maxlength="1000" placeholder="e.g. Welcome {user} to {group}! 🎉" style="margin-top:.45rem;resize:vertical" ${msgDis}>${esc(d.welcomeMessage)}</textarea>` })}
       ${row('Set your custom goodbye message', (byeReady || !msgsReady ? '' : '<i>Available once your bot\'s server is updated.</i> ') + 'Sent when someone leaves a group where goodbye is on (<b>.goodbye on</b>), unless that group set its own with <b>.goodbye set</b>. You can use {user} {group} {count}. Leave empty for the default.', { below: `<textarea id="mbpPremGoodbye" class="fi" rows="4" maxlength="1000" placeholder="e.g. Goodbye {user} 👋 we will miss you" style="margin-top:.45rem;resize:vertical" ${byeDis}>${esc(d.goodbyeMessage)}</textarea>` })}
       ${row('Set your custom anti-call message', 'What people who call you get while Anti-call is on. Leave empty for the default. (In WhatsApp: <b>.anticall set your message</b>)', { below: `<textarea id="mbpPremCallMsg" class="fi" rows="3" maxlength="500" placeholder="e.g. Sorry, this bot does not accept calls. Please send a text message instead." style="margin-top:.45rem;resize:vertical" ${msgDis}>${esc(d.anticallMessage)}</textarea>` })}
-      ${row('Enable channel react', (d.channelReact === undefined ? '<i>Available once your bot\'s server is updated.</i> ' : '') + 'Lets you use <b>.chreact</b> in your bot to send reactions to a channel post. It uses your website account: your Premium uses first, then 1 EH coin per request. Only you (the owner) can use it.', { inline: `<label class="mbsw"><input type="checkbox" id="mbpPremChReact" ${d.channelReact ? 'checked' : ''} ${canEdit && d.channelReact !== undefined ? '' : 'disabled'} onchange="A.mbpBotService('react', this)"><span class="mbslider"></span></label>` })}
-      ${row('Enable poll vote', (d.pollVote === undefined ? '<i>Available once your bot\'s server is updated.</i> ' : '') + 'Lets you use <b>.pollvote</b> in your bot to vote on a channel poll. It uses your website account: your Premium uses first, then 1 EH coin per request. Only you (the owner) can use it.', { inline: `<label class="mbsw"><input type="checkbox" id="mbpPremPollVote" ${d.pollVote ? 'checked' : ''} ${canEdit && d.pollVote !== undefined ? '' : 'disabled'} onchange="A.mbpBotService('vote', this)"><span class="mbslider"></span></label>` })}
+      ${row('Enable channel react', (d.channelReact === undefined ? '<i>Available once your bot\'s server is updated.</i> ' : '') + 'Lets you use <b>.chreact</b> in your bot to send reactions to a channel post. It uses your website account: your Premium uses first, then 1 SN coin per request. Only you (the owner) can use it.', { inline: `<label class="mbsw"><input type="checkbox" id="mbpPremChReact" ${d.channelReact ? 'checked' : ''} ${canEdit && d.channelReact !== undefined ? '' : 'disabled'} onchange="A.mbpBotService('react', this)"><span class="mbslider"></span></label>` })}
+      ${row('Enable poll vote', (d.pollVote === undefined ? '<i>Available once your bot\'s server is updated.</i> ' : '') + 'Lets you use <b>.pollvote</b> in your bot to vote on a channel poll. It uses your website account: your Premium uses first, then 1 SN coin per request. Only you (the owner) can use it.', { inline: `<label class="mbsw"><input type="checkbox" id="mbpPremPollVote" ${d.pollVote ? 'checked' : ''} ${canEdit && d.pollVote !== undefined ? '' : 'disabled'} onchange="A.mbpBotService('vote', this)"><span class="mbslider"></span></label>` })}
       <button class="btn bp bfw" id="mbpPremSave" style="margin-top:.8rem" ${prem ? dis : ''} onclick="A.mbpSavePremium(false)"><i class="fas ${canEdit ? 'fa-save' : prem ? 'fa-lock' : 'fa-crown'}"></i> ${canEdit ? 'Save Premium Settings' : prem ? 'Waiting for server update' : 'Upgrade to Premium to unlock'}</button>`;
     this.mbpGaPaint();
     if (!prem) {
@@ -6335,7 +6366,7 @@ const A = {
     const cmd = kind === 'react' ? '.chreact' : '.pollvote';
     if (!this._mbp || !this._mbpPrem?.premium) { el.checked = !on; this.openUpgradeModal(); return; }
     if (!this.token) { el.checked = !on; this.toast('Sign in to your website account first — your bot uses that account', 'in'); this.openM && this.openM('login'); return; }
-    if (on && !confirm(`Turn on ${name} for your bot?\n\n• You can then use ${cmd} in your bot (only you, the owner).\n• Each use counts like on the website: your Premium free ${kind === 'react' ? 'reacts' : 'votes'} first, then 1 EH coin from your balance.\n• An API key named "Bot service" is made in your account for it (only once — it is reused).`)) { el.checked = false; return; }
+    if (on && !confirm(`Turn on ${name} for your bot?\n\n• You can then use ${cmd} in your bot (only you, the owner).\n• Each use counts like on the website: your Premium free ${kind === 'react' ? 'reacts' : 'votes'} first, then 1 SN coin from your balance.\n• An API key named "Bot service" is made in your account for it (only once — it is reused).`)) { el.checked = false; return; }
     el.disabled = true;
     try {
       const r = await fetch('/api/managebot/bot-service', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-auth-token': this.token }, body: JSON.stringify({ server: this._mbp.server, token: this._mbp.token, number: this._mbp.number, kind, on }) });
@@ -7758,7 +7789,7 @@ const A = {
     const S = (name, icon, about, hi, o) => Object.assign({ name, icon, about, hi }, o);
     return this.__seasons = {
       christmas: S('Christmas', '🎄', 'Falling snow, string lights on the header, a lit Christmas tree, a Santa hat on the logo, red & green', '🎄 Merry Christmas from SONIC PRO!', { hex: '#dc2626',
-        fx: [{ kind: 'fall', glyphs: ['❄', '❅', '❆'], n: [16, 34], sz: [10, 20], dur: [9, 17], color: '#e0f2fe', glow: 'rgba(56,189,248,.9)' }],
+        fx: [{ kind: 'fall', glyphs: ['❄', '❅', '❆'], n: [28, 52], sz: [10, 20], dur: [9, 17], color: '#e0f2fe', glow: 'rgba(56,189,248,.9)' }],
         hat: this._svg('<path d="M8 44C10 22 24 8 44 8c10 0 14 8 12 16-2 8 0 14 2 20Z" fill="#dc2626"/><path d="M10 40C14 28 22 18 34 12" stroke="#f87171" stroke-width="3" fill="none" opacity=".7"/><rect x="3" y="39" width="58" height="12" rx="6" fill="#fff"/><circle cx="50" cy="9" r="6.5" fill="#fff"/>'),
         edge: this._svg('<path d="M0 2Q14 11 28 2T56 2" stroke="#374151" stroke-width="1.3" fill="none"/><g><circle cx="14" cy="9" r="3.4" fill="#ef4444"/><circle cx="42" cy="9" r="3.4" fill="#22c55e"/><circle cx="28" cy="4.6" r="3.2" fill="#fbbf24"/><circle cx="1" cy="4.4" r="3.2" fill="#38bdf8"/><circle cx="55" cy="4.4" r="3.2" fill="#38bdf8"/></g><g fill="#fff" opacity=".6"><circle cx="13" cy="8" r="1"/><circle cx="41" cy="8" r="1"/><circle cx="27" cy="3.6" r="1"/></g>', '0 0 56 14').replace('<svg ', '<svg width="56" height="14" ') }),
       newyear: S('New Year', '🎆', 'Gold & colour confetti, sparkles on the header, jingle bells, a party hat on the logo, gold & violet', '🎆 Happy New Year! Wishing you a great year ahead.', { hex: '#f59e0b',
@@ -7834,7 +7865,7 @@ const A = {
       let el = document.getElementById('xmDeco');
       if (on && window.XmasDeco) {
         window.XmasDeco.on();
-        if (!el) { el = document.createElement('div'); el.id = 'xmDeco'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = '<i class="xg"></i><i class="xt"></i>'; document.body.insertBefore(el, document.body.firstChild); }
+        if (!el) { el = document.createElement('div'); el.id = 'xmDeco'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = '<i class="xg"></i><i class="xt"></i><span class="xsanta"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 80" aria-hidden="true" focusable="false"><ellipse cx="32" cy="75" rx="22" ry="4" fill="#0b1220" opacity=".28"/><path d="M18 38h28l8 30H10z" fill="#c62828" stroke="#8e1616" stroke-width="2"/><path d="M23 40h18l-2 28H25z" fill="#f3f4f6"/><path d="M15 61h34l3 8H12z" fill="#f5f5f4"/><circle cx="32" cy="27" r="17" fill="#f1c6a5"/><path d="M17 29q1 20 15 20t15-20q-4 10-15 10T17 29" fill="#fff"/><circle cx="26" cy="27" r="1.6" fill="#252525"/><circle cx="38" cy="27" r="1.6" fill="#252525"/><path d="M28 34q4 4 8 0" fill="none" stroke="#9b3b35" stroke-width="1.8" stroke-linecap="round"/><path d="M14 18q8-4 12-13 2 9 14 9 6 1 9 6l-1 6H15z" fill="#c62828" stroke="#8e1616" stroke-width="1.5"/><path d="M14 20h36v7H14z" fill="#fff"/><circle cx="49" cy="13" r="5" fill="#fff"/><circle cx="13" cy="53" r="6" fill="#fff"/><circle cx="51" cy="53" r="6" fill="#fff"/></svg></span>'; document.body.insertBefore(el, document.body.firstChild); }
       } else { if (window.XmasDeco) window.XmasDeco.off(); if (el) el.remove(); }
     } catch (_) {}
   },
@@ -7890,6 +7921,7 @@ const A = {
         }
       }
     });
+    if (id === 'christmas' && !reduce) html += '<div class="sx-xmas-sky"><i class="sx-moon" aria-hidden="true">☾</i><i class="sx-stars" aria-hidden="true">✦　✧</i><i class="sx-stars s2" aria-hidden="true">⋆　✦</i><i class="sx-stars s3" aria-hidden="true">✧　⋆</i></div>';
     if (id === 'halloween' && !reduce) html += '<div class="sx-spider">🕷️</div>';
     if (id === 'christmas' && !window.XmasDeco) html += this._sxTree();   // the new tree lives in #xmDeco
     if (id === 'newyear' && !window.SeasonArt) html += this._sxBells();   // the big bells live in #sdDeco
@@ -8642,7 +8674,7 @@ const A = {
       ? `<i class="fas fa-crown" style="color:#f5b417"></i> Premium: this vote uses <b>${((A._amtValue('cv') || 1) > A._amtCaps().split ? 2 : 1) * this._cvMult('cv')} Premium use${((A._amtValue('cv') || 1) > A._amtCaps().split ? 2 : 1) * this._cvMult('cv') === 1 ? '' : 's'}</b> · ${d.limit - d.used} of ${d.limit} Premium votes left today`
       : prem && d && d.premium && !payC
         ? `<i class="fas fa-circle-exclamation" style="color:var(--wa)"></i> You used your ${d.limit} Premium votes today. This vote costs <b>${A._amtCoins(Math.min(A._amtValue('cv') || 1, 5000)) * this._cvMult('cv')} coin(s)</b> — or <a href="#" onclick="A.openRefill('cv');return false" style="color:var(--p);font-weight:800">refill your Premium uses</a>.`
-        : `<span class="cr-coin">EH</span> You will be debited <b>${A._amtCoins(Math.min(A._amtValue('cv') || 1, 5000)) * this._cvMult('cv')} coin(s)</b> for this vote (price depends on the amount${this._cvMult('cv') > 1 ? ' and the ' + this._cvMult('cv') + ' options' : ''}).`;
+        : `<span class="cr-coin">SN</span> You will be debited <b>${A._amtCoins(Math.min(A._amtValue('cv') || 1, 5000)) * this._cvMult('cv')} coin(s)</b> for this vote (price depends on the amount${this._cvMult('cv') > 1 ? ' and the ' + this._cvMult('cv') + ' options' : ''}).`;
     const note = document.getElementById('cvNote');
     if (note) note.innerHTML = prem ? '' : `<div class="pg-note"><div><b>Note:</b> ${(() => { const n = this._cvDaily && !this._cvDaily.premium ? this._cvDaily.limit : 1; return n === 0 ? 'poll voting is for <b>Premium accounts</b> right now.' : `free accounts can send only <b>${n} poll vote${n === 1 ? '' : 's'} per day</b>.`; })()}</div><button type="button" onclick="A.openUpgradeModal('poll')"><i class="fas fa-crown"></i> Upgrade</button></div>`;
   },
@@ -8959,7 +8991,7 @@ const A = {
       this._cvSetNextAt(d.nextAt ? Date.parse(d.nextAt) : 0);
       this._cvRenderPremBox();
       const still = d.serversStillWorking ? `<br><span style="font-size:.8rem;opacity:.8">${d.serversStillWorking} server${d.serversStillWorking === 1 ? ' is' : 's are'} still sending — it can take a moment to show on the poll.</span>` : '';
-      document.getElementById('cvSuccessMsg').innerHTML = `${(d.votesSent || 0).toLocaleString()} vote${d.votesSent === 1 ? '' : 's'} sent for “${this._esc(d.option || '')}”${d.votesFailed ? ` (${d.votesFailed} failed)` : ''}<br><span style="font-size:.8rem;opacity:.8">${d.premium && d.usedDaily ? `<i class="fas fa-crown" style="color:#f5b417"></i> ${Math.max(0, d.dailyLimit - d.dailyUsed)} of ${d.dailyLimit} Premium poll votes left today` : `<span class="cr-coin">EH</span> ${d.coinsLeft} EH coins left`}</span>${still}`;
+      document.getElementById('cvSuccessMsg').innerHTML = `${(d.votesSent || 0).toLocaleString()} vote${d.votesSent === 1 ? '' : 's'} sent for “${this._esc(d.option || '')}”${d.votesFailed ? ` (${d.votesFailed} failed)` : ''}<br><span style="font-size:.8rem;opacity:.8">${d.premium && d.usedDaily ? `<i class="fas fa-crown" style="color:#f5b417"></i> ${Math.max(0, d.dailyLimit - d.dailyUsed)} of ${d.dailyLimit} Premium poll votes left today` : `<span class="cr-coin">SN</span> ${d.coinsLeft} SN coins left`}</span>${still}`;
       const skip = document.getElementById('cvSkipBtn'); if (skip) skip.style.display = d.premium ? 'none' : '';
       this.openM('cvSuccess');
       try { successAudio.currentTime = 0; successAudio.play().catch(() => {}); } catch (_) {}
@@ -9158,7 +9190,7 @@ const A = {
   //==========================================
   _crShowSuccess(data, usedStr) {
     const msg = document.getElementById('crSuccessMsg');
-    const _left = data.premium && data.usedDaily ? `<i class="fas fa-crown" style="color:#f5b417"></i> ${Math.max(0, data.dailyLimit - data.dailyUsed)} of ${data.dailyLimit} Premium reactions left today` : `<span class="cr-coin">EH</span> ${data.coinsLeft} EH coins left`;
+    const _left = data.premium && data.usedDaily ? `<i class="fas fa-crown" style="color:#f5b417"></i> ${Math.max(0, data.dailyLimit - data.dailyUsed)} of ${data.dailyLimit} Premium reactions left today` : `<span class="cr-coin">SN</span> ${data.coinsLeft} SN coins left`;
     if (msg) msg.innerHTML = `${data.reactionsSent > 0 ? `${data.reactionsSent.toLocaleString()} reaction${data.reactionsSent === 1 ? '' : 's'} sent with ${this._esc(usedStr)}` : `Your reactions with ${this._esc(usedStr)} are on the way`}<br><span style="font-size:.8rem;opacity:.8">${_left}</span>`;
     const wrap = document.getElementById('crSuccessTimerWrap');
     if (wrap) wrap.style.display = data.nextAt ? '' : 'none';
@@ -9196,7 +9228,7 @@ const A = {
         ? `<i class="fas fa-crown" style="color:#f5b417"></i> Premium: this react uses <b>1 Premium use</b> · ${dd.limit - dd.used} of ${dd.limit} Premium reacts left today`
         : this.user?.isPremium && dd && useMode !== 'coin'
           ? `<i class="fas fa-circle-exclamation" style="color:var(--wa)"></i> You used your ${dd.limit} Premium reacts today. This react costs <b>${A._amtCoins(Math.min(A._amtValue('cr') || 1, 5000))} coin(s)</b> — or <a href="#" onclick="A.openRefill('cr');return false" style="color:var(--p);font-weight:800">refill your Premium uses</a>.`
-          : `<span class="cr-coin">EH</span> You will be debited <strong style="color:var(--wa)">${A._amtCoins(Math.min(A._amtValue('cr') || 1, 5000))} EH coin(s)</strong> for this send (price depends on the amount).`;
+          : `<span class="cr-coin">SN</span> You will be debited <strong style="color:var(--wa)">${A._amtCoins(Math.min(A._amtValue('cr') || 1, 5000))} SN coin(s)</strong> for this send (price depends on the amount).`;
     }
     const note = document.getElementById('crNote');
     if (note) note.innerHTML = this.user?.isPremium ? '' : `<div class="pg-note"><div><b>Note:</b> ${(() => { const n = this._crFree ? this._crFree.limit : 1; return n === 0 ? 'Channel React is for <b>Premium accounts</b> right now.' : `free accounts can react only <b>${n} time${n === 1 ? '' : 's'} a day</b>.`; })()}</div><button type="button" onclick="A.openUpgradeModal('skip')"><i class="fas fa-crown"></i> Upgrade</button></div>`;
@@ -9315,7 +9347,7 @@ const A = {
     if (data.success) {
       const usedStr = data.emojisUsed ? data.emojisUsed.join(' ') : (emoji || 'random');
       resultDiv.className = 'cr-result ok';
-      resultDiv.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Done!</strong> ${data.reactionsSent > 0 ? `${data.reactionsSent.toLocaleString()} reaction${data.reactionsSent === 1 ? '' : 's'} sent using: ${usedStr}` : `Your reactions using ${usedStr} are on the way`}<br><span style="font-size:.8rem;opacity:.8">EH coins left: ${data.coinsLeft}</span>`;
+      resultDiv.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Done!</strong> ${data.reactionsSent > 0 ? `${data.reactionsSent.toLocaleString()} reaction${data.reactionsSent === 1 ? '' : 's'} sent using: ${usedStr}` : `Your reactions using ${usedStr} are on the way`}<br><span style="font-size:.8rem;opacity:.8">SN coins left: ${data.coinsLeft}</span>`;
       successAudio.currentTime = 0;
       successAudio.play().catch(() => {});
       if (data.premium && this._crDaily) this._crDaily.used = data.dailyUsed;
@@ -11022,7 +11054,7 @@ const A = {
     if (!this.user) {
       this.toast('Register first, then get your referral link from the ☰ menu → Profile → Referral tab!', 'in');
     } else {
-      this.toast(`Need more bot slots? Buy them with EH coins or get Premium. Inviting friends earns you coins in Tasks.`, 'in');
+      this.toast(`Need more bot slots? Buy them with SN coins or get Premium. Inviting friends earns you coins in Tasks.`, 'in');
     }
   },
   
@@ -12472,13 +12504,13 @@ const A = {
          <div class="rw-eyebrow">Premium reward</div>
          <h2 class="rw-title">Congratulations! You are Premium 👑</h2>
          <p class="rw-text">Oops, you are a <b>premium user</b>, so you have a bonus waiting: <b>${r.amount} free coins</b>, just for being with us. Claim them and spend them anywhere on the site.</p>
-         <div class="rw-amount"><span class="cr-coin">EH</span>+${r.amount}</div>
+         <div class="rw-amount"><span class="cr-coin">SN</span>+${r.amount}</div>
          <button class="btn bp bfw" id="rwClaim" onclick="A.claimReward('premium')"><i class="fas fa-gift"></i> Claim ${r.amount} coins</button>`
       : `<div class="rw-badge"><i class="fas fa-gift"></i></div>
          <div class="rw-eyebrow">Compensation reward</div>
          <h2 class="rw-title">We owe you ${r.amount} coins</h2>
          <p class="rw-text">Editing your bot's name, picture and channel used to cost coins and renewed by itself. It is part of <b>Premium</b> now, so those charges should never have been taken. We have <b>stopped them for good</b>, and here are <b>${r.amount} coins</b> back to say sorry.</p>
-         <div class="rw-amount"><span class="cr-coin">EH</span>+${r.amount}</div>
+         <div class="rw-amount"><span class="cr-coin">SN</span>+${r.amount}</div>
          <button class="btn bp bfw" id="rwClaim" onclick="A.claimReward('compensation')"><i class="fas fa-coins"></i> Claim ${r.amount} coins</button>
          <button class="rw-later" onclick="A.dismissReward('compensation')">Maybe later</button>`;
     if (prem) card.insertAdjacentHTML('beforeend', `<button class="rw-later" onclick="A.dismissReward('premium')">Maybe later</button>`);
@@ -16400,7 +16432,7 @@ const A = {
   //==========================================
   // _AD_LABELS
   //==========================================
-  _AD_LABELS: { banner: ['Slim Banner (320×50)', 'Under the header, under the Live stats on the home page and above the footer — in the page (not sticky)'], popunder: ['Popunder', 'Opens an ad in a new tab behind the site'], socialbar: ['Social Bar', 'Pop-up style notification ads'], adcoin: ['Watch ads for coins', 'Tasks page: 5 ads = 1 EH coin, up to 2 coins a day (smart link)'] },
+  _AD_LABELS: { banner: ['Slim Banner (320×50)', 'Under the header, under the Live stats on the home page and above the footer — in the page (not sticky)'], popunder: ['Popunder', 'Opens an ad in a new tab behind the site'], socialbar: ['Social Bar', 'Pop-up style notification ads'], adcoin: ['Watch ads for coins', 'Tasks page: 5 ads = 1 SN coin, up to 2 coins a day (smart link)'] },
   //==========================================
   // adminLoadAds()
   //==========================================
@@ -19539,7 +19571,7 @@ const A = {
     const card = document.createElement('div');
     card.id = 'help-card';
     card.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:8001;background:var(--bgc);border:2px solid var(--p);border-radius:16px;padding:1.2rem 1.4rem;max-width:320px;width:calc(100vw - 2rem);box-shadow:0 8px 30px rgba(var(--p-rgb),.25);animation:mIn .3s ease';
-    card.innerHTML = `<div style="font-weight:800;font-size:1rem;color:var(--p);margin-bottom:.6rem">👋 Welcome to SONIC PRO!</div><div style="font-size:.82rem;color:var(--t1);line-height:1.7">➕ <strong>Pink button</strong> — deploy your free bot with a pairing code<br>🔔 <strong>Bell icon</strong> — your notifications<br>☰ <strong>Three lines</strong> — menu: Manage Bot, Channel React, Poll Voting, Profile<br>🤖 <strong>Bot spaces</strong> — 3 free, 6 with Premium, or buy more with EH coins<br>🎡 <strong>Daily Spin & Tasks</strong> — spin every day and win EH coins<br>👑 <strong>Premium</strong> — your own bot name & picture, daily Premium reacts & votes, no ads</div><button class="btn bp bfw" style="margin-top:.9rem;font-size:.82rem" onclick="document.getElementById('help-card').remove();localStorage.setItem('eh_tour_done','1')">Got it ✅</button>`;
+    card.innerHTML = `<div style="font-weight:800;font-size:1rem;color:var(--p);margin-bottom:.6rem">👋 Welcome to SONIC PRO!</div><div style="font-size:.82rem;color:var(--t1);line-height:1.7">➕ <strong>Pink button</strong> — deploy your free bot with a pairing code<br>🔔 <strong>Bell icon</strong> — your notifications<br>☰ <strong>Three lines</strong> — menu: Manage Bot, Channel React, Poll Voting, Profile<br>🤖 <strong>Bot spaces</strong> — 3 free, 6 with Premium, or buy more with SN coins<br>🎡 <strong>Daily Spin & Tasks</strong> — spin every day and win SN coins<br>👑 <strong>Premium</strong> — your own bot name & picture, daily Premium reacts & votes, no ads</div><button class="btn bp bfw" style="margin-top:.9rem;font-size:.82rem" onclick="document.getElementById('help-card').remove();localStorage.setItem('eh_tour_done','1')">Got it ✅</button>`;
     document.body.appendChild(card);
   },
 
@@ -19786,7 +19818,7 @@ const A = {
     document.getElementById('rfPayBtn').innerHTML = `<i class="fas fa-rotate-right"></i> Refill usage — ₦${Number(this._refillPrice).toLocaleString()}`;
     const coins = (this.user && this.user.coins) || 0, cb = document.getElementById('rfCoinBtn');
     cb.style.display = feature ? '' : 'none';
-    cb.innerHTML = coins >= 1 ? `<span class="cr-coin">EH</span> Use coins instead (you have ${coins})` : '<span class="cr-coin">EH</span> No coins — buy coins';
+    cb.innerHTML = coins >= 1 ? `<span class="cr-coin">SN</span> Use coins instead (you have ${coins})` : '<span class="cr-coin">SN</span> No coins — buy coins';
     const mid = new Date(); mid.setUTCHours(24, 0, 0, 0);
     const ms = Math.max(60000, mid.getTime() - Date.now()), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
     document.getElementById('rfReset').textContent = `Or wait: your Premium uses come back by themselves in ${h ? `${h}h ${m}m` : `${m} min`} (midnight UTC).`;
