@@ -81,7 +81,7 @@ async function hydrateSupabaseState(force = false) {
   if (!force && Date.now() - supabaseHydrateAt < 60000) return;
   if (supabaseHydratePromise) return supabaseHydratePromise;
   supabaseHydratePromise = (async () => {
-    const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events'];
+    const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events','deployment-jobs'];
     let { data, error } = await supabase.from(SUPABASE_STATE_TABLE).select('key,value').in('key', keys);
     // Some PostgREST versions reject a large encoded IN filter. Retry with a
     // plain table read (the shared state table is deliberately small) before
@@ -104,7 +104,7 @@ async function hydrateSupabaseState(force = false) {
       reacts: (typeof channelReacts !== 'undefined' ? channelReacts : []),
       'auto-react': (typeof autoReactData !== 'undefined' ? autoReactData : {}),
       'managebot-settings': (typeof manageBotSettings !== 'undefined' ? manageBotSettings : {}),
-      'hold-numbers': (typeof holdNumbers !== 'undefined' ? holdNumbers : []), 'deployment-count': (typeof lifetimeDeploymentCount !== 'undefined' ? lifetimeDeploymentCount : 0), 'deployment-events': (typeof deploymentEvents !== 'undefined' ? deploymentEvents : []) };
+      'hold-numbers': (typeof holdNumbers !== 'undefined' ? holdNumbers : []), 'deployment-jobs': deploymentJobs, 'deployment-count': (typeof lifetimeDeploymentCount !== 'undefined' ? lifetimeDeploymentCount : 0), 'deployment-events': (typeof deploymentEvents !== 'undefined' ? deploymentEvents : []) };
     for (const key of keys) {
       if (Object.prototype.hasOwnProperty.call(state, key)) continue;
       // Never create an empty cloud users row when this host has no local cache.
@@ -151,6 +151,7 @@ async function hydrateSupabaseState(force = false) {
     if (state['auto-react'] && typeof autoReactData !== 'undefined') autoReactData = state['auto-react'];
     if (state['managebot-settings'] && typeof manageBotSettings !== 'undefined') manageBotSettings = state['managebot-settings'];
     if (Array.isArray(state['hold-numbers']) && typeof holdNumbers !== 'undefined') holdNumbers = state['hold-numbers'];
+    if (state['deployment-jobs'] && typeof state['deployment-jobs'] === 'object' && !Array.isArray(state['deployment-jobs'])) deploymentJobs = state['deployment-jobs'];
     if (Array.isArray(state.bots)) botRecords = state.bots;
     // From this point on, normal save functions may safely write cloud state.
     supabaseStateReady = true;
@@ -276,6 +277,7 @@ const JWT_SECRET = process.env.JWT_SECRET || PAIRING_CONFIG.JWT_SECRET;
 const DATA_DIR = process.env.DATA_DIR || ((process.env.VERCEL || process.env.NETLIFY) ? path.join('/tmp', 'king-md-v4-data') : path.join(__dirname, 'data'));
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const BOTS_FILE = path.join(DATA_DIR, 'bots.json');
+const DEPLOYMENT_JOBS_FILE = path.join(DATA_DIR, 'deployment-jobs.json');
 const PAIR_BRIDGE_KEY = PAIRING_CONFIG.PAIR_BRIDGE_KEY;
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const SERVERS_FILE = path.join(DATA_DIR, 'servers.json');
@@ -415,6 +417,28 @@ function saveJsonFile(file, value) {
     const key = path.basename(file, '.json');
     persistSupabaseState(key, value);
   }
+}
+
+// Durable async deploy state. It is intentionally small and pruned after 24h.
+let deploymentJobs = loadJsonFile(DEPLOYMENT_JOBS_FILE, {});
+if (!deploymentJobs || typeof deploymentJobs !== 'object' || Array.isArray(deploymentJobs)) deploymentJobs = {};
+function saveDeploymentJobs() {
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for (const [id, job] of Object.entries(deploymentJobs)) {
+    if (Date.parse(job && (job.updatedAt || job.createdAt) || '') < cutoff) delete deploymentJobs[id];
+  }
+  saveJsonFile(DEPLOYMENT_JOBS_FILE, deploymentJobs);
+}
+function deployLog(job, step, extra) {
+  const entry = { at: new Date().toISOString(), step, ...(extra || {}) };
+  job.logs = Array.isArray(job.logs) ? job.logs.slice(-39) : [];
+  job.logs.push(entry);
+  console.log('[Deploy ' + job.jobId + '] ' + step, extra || '');
+}
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => { const e = new Error(message || 'Operation timed out'); e.code = 'STEP_TIMEOUT'; reject(e); }, ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 // Persistent owner controls used by Admin → Page Management.
@@ -1569,6 +1593,127 @@ app.get('/request-qr-status', async (req, res) => {
     }
     return res.json({ success: true, connected: false, qrImage: data.qrImage || data.qr || null, expired: !!data.expired, state: data.state || 'pairing' });
   } catch (_) { return res.status(502).json({ success: false, error: 'QR status service is unavailable.' }); }
+});
+
+
+// ===== ASYNC DEPLOYMENT JOBS =====
+const DEPLOY_DB_TIMEOUT = 5000;
+const DEPLOY_PAIR_TIMEOUT = 30000;
+const DEPLOY_SOCKET_TIMEOUT = 60000;
+const DEPLOY_MAX_AGE = 90000;
+const DEPLOY_RETRY_LIMIT = 1;
+function publicDeployJob(job) {
+  return { success: true, jobId: job.jobId, status: job.status, step: job.step,
+    message: job.message, number: job.number, pairingCode: job.pairingCode || null,
+    expiresInMs: job.expiresInMs || 150000, alreadyConnected: !!job.alreadyConnected,
+    errorCode: job.errorCode || null, error: job.error || null, retryCount: job.retryCount || 0,
+    createdAt: job.createdAt, updatedAt: job.updatedAt };
+}
+function setDeployJob(job, patch) {
+  Object.assign(job, patch, { updatedAt: new Date().toISOString() });
+  deployLog(job, patch.step || patch.status || 'updated', patch);
+  try { saveDeploymentJobs(); } catch (e) { console.error('[Deploy] job cache save failed:', e.message || e); }
+  // Persistence must never block the HTTP response or the bot worker.
+  withTimeout(persistSupabaseState('deployment-jobs', deploymentJobs), DEPLOY_DB_TIMEOUT, 'Deployment database timed out').catch(e => console.error('[Deploy] database:', e.message || e));
+}
+async function detectActiveDeploySession(number, preferredEngine) {
+  const n = normalizePhone(number), engines = [...new Set([preferredEngine, ...ENGINE_URLS].filter(Boolean))];
+  for (const base of engines) {
+    try {
+      const data = await withTimeout(fetchFromEngine(base, '/api/status?numbers=' + encodeURIComponent(n), { _timeoutMs: 5000 }), 5500, 'Socket status timed out');
+      const info = data && data.bots && data.bots[n];
+      if (info && (info.connected === true || normalizeBotState(info.state, info) === 'online')) return { connected: true, engine: base, info };
+    } catch (_) {}
+  }
+  const local = botRecords.find(b => normalizePhone(b.number) === n);
+  return local && normalizeBotState(local.state) === 'online' ? { connected: true, engine: local.engine || '', info: local } : { connected: false };
+}
+async function cleanupDeploySession(job) {
+  if (!job.engine || job.sessionCreated !== true) return;
+  try { await withTimeout(fetchFromEngine(job.engine, '/api/session/' + encodeURIComponent(job.number), { method: 'DELETE', _timeoutMs: 5000 }), 5500, 'Session cleanup timed out'); } catch (e) { deployLog(job, 'cleanup_failed', { error: e.message || String(e) }); }
+}
+async function runDeployJob(job) {
+  if (job.workerRunning) return;
+  job.workerRunning = true;
+  try {
+    const active = await detectActiveDeploySession(job.number, botRecords.find(b => normalizePhone(b.number) === job.number)?.engine);
+    if (active.connected) {
+      setDeployJob(job, { status: 'already_connected', step: 'active_session', message: 'Bot already connected.', alreadyConnected: true, error: null });
+      return;
+    }
+    const ordered = getRotatedPairingServers();
+    for (let attempt = 0; attempt <= DEPLOY_RETRY_LIMIT; attempt++) {
+      job.retryCount = attempt;
+      setDeployJob(job, { status: 'running', step: attempt ? 'retrying' : 'starting', message: attempt ? 'Server is waking up, retrying...' : 'Starting server...' });
+      let lastError = null;
+      for (const engine of ordered) {
+        job.engine = engine;
+        try {
+          setDeployJob(job, { step: 'health', message: 'Starting server...', engine });
+          await withTimeout(fetchFromEngine(engine, '/health', { _timeoutMs: 5000 }), 5500, 'Health check timed out');
+          setDeployJob(job, { step: 'pairing', message: 'Generating pair code...' });
+          const data = await withTimeout(fetchFromEngine(engine, '/api/pair', { method: 'POST', body: JSON.stringify({ phoneNumber: job.number }), _timeoutMs: DEPLOY_PAIR_TIMEOUT }), DEPLOY_PAIR_TIMEOUT + 1000, 'Pair code generation timed out');
+          const compact = String(data.pairingCode || data.code || data.pairing_code || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+          if (!/^[0-9A-HJKMNP-TV-Z]{8}$/.test(compact)) throw new Error('The bot server did not return a valid pair code.');
+          const realCode = compact.slice(0, 4) + '-' + compact.slice(4);
+          const account = users.find(u => String(u.id) === String(job.ownerId)) || null;
+          const botPassword = getOrCreateBotPassword(job.number, account);
+          const existing = botRecords.find(b => normalizePhone(b.number) === job.number);
+          const record = { ownerId: job.ownerId || existing?.ownerId || '', username: job.username || existing?.username || '', number: job.number, engine, createdVia: 'king-md-app', deviceId: job.deviceId, state: 'pairing', botPassword, createdAt: existing?.createdAt || job.createdAt, updatedAt: new Date().toISOString() };
+          if (existing) Object.assign(existing, record); else { botRecords.push(record); recordNewDeployment(); }
+          dedupeBotRecords(); saveJsonFile(BOTS_FILE, botRecords); if (account) saveUsers();
+          setDeployJob(job, { status: 'ready', step: 'pair_code_ready', message: 'Pair code ready.', pairingCode: realCode, expiresInMs: Number(data.expiresInMs) || 150000, botPassword, state: data.state || 'pairing', sessionCreated: true });
+          // The socket connection is deliberately not awaited. It is monitored by the frontend/session status endpoint.
+          return;
+        } catch (e) { lastError = e; deployLog(job, 'engine_failed', { engine, error: e.message || String(e), code: e.code || '' }); }
+      }
+      if (attempt < DEPLOY_RETRY_LIMIT) {
+        setDeployJob(job, { step: 'retrying', message: 'Server is waking up, retrying...' });
+        await Promise.all(ordered.map(engine => withTimeout(fetchFromEngine(engine, '/health', { _timeoutMs: 5000 }), 5500, 'Health check timed out').catch(() => null)));
+      } else {
+        const active = await detectActiveDeploySession(job.number, job.engine);
+        if (active.connected) { setDeployJob(job, { status: 'already_connected', step: 'active_session', message: 'Bot already connected.', alreadyConnected: true, error: null }); return; }
+        await cleanupDeploySession(job);
+        const timed = lastError && (lastError.code === 'STEP_TIMEOUT' || /timed out|timeout|aborted/i.test(lastError.message || ''));
+        setDeployJob(job, { status: 'failed', step: 'failed', errorCode: timed ? 'TIMEOUT' : 'DEPLOY_FAILED', message: timed ? 'Server is waking up, retrying...' : 'Could not generate a pair code.', error: timed ? 'The bot server did not respond in time. Please try again.' : String(lastError?.message || 'Pairing failed').slice(0, 180) });
+      }
+    }
+  } catch (e) { setDeployJob(job, { status: 'failed', step: 'failed', errorCode: 'DEPLOY_FAILED', message: 'Could not generate a pair code.', error: String(e.message || e).slice(0, 180) }); }
+  finally { job.workerRunning = false; setDeployJob(job, { workerRunning: false }); }
+}
+function findDeployJob(number, ownerId) {
+  return Object.values(deploymentJobs).find(j => j && j.number === number && String(j.ownerId || '') === String(ownerId || '') && ['pending','running','retrying','ready'].includes(j.status));
+}
+app.post(['/deploy', '/api/deploy'], async (req, res) => {
+  const body = req.body || {}, raw = String(body.phoneNumber || '').trim(), number = normalizePhone(raw), account = currentUser(req);
+  if (!validPairTicket(String(body.pairToken || ''))) return res.status(403).json({ success: false, error: 'Pairing request expired or invalid. Refresh and try again.' });
+  if (!/^[1-9][0-9]{7,14}$/.test(raw) || number !== raw) return res.status(400).json({ success: false, error: 'Enter digits only, starting with your country code.' });
+  if (Array.isArray(holdNumbers) && holdNumbers.some(x => normalizePhone(x.number) === number)) return res.status(403).json({ success: false, code: 'FROZEN', error: 'Your number is on hold.' });
+  if (botSettings && botSettings.botCommands === false) return res.status(403).json({ success: false, error: 'Bot commands are turned OFF by the owner.' });
+  if (account) {
+    const owned = uniqueBots(botRecords.filter(b => b.ownerId === account.id));
+    const already = owned.some(b => normalizePhone(b.number) === number);
+    const allowed = isAdminAccount(account) ? 999999 : Math.max(1, Number(account.botSpaces || (isPremiumUser(account) ? PREMIUM_SLOTS : (adminControls.defaultBotSpaces || FREE_SLOTS))));
+    if (!already && owned.length >= allowed) return res.status(403).json({ success: false, code: 'NO_BOT_SPACE', error: 'You have used all ' + allowed + ' bot spaces.' });
+  }
+  const localExisting = botRecords.find(b => normalizePhone(b.number) === number);
+  if (localExisting && normalizeBotState(localExisting.state) === 'online') return res.json({ success: true, jobId: 'active-' + number, status: 'already_connected', message: 'Bot already connected.', alreadyConnected: true, number });
+  const prior = findDeployJob(number, account?.id || '');
+  if (prior) { runDeployJob(prior).catch(() => {}); return res.json(publicDeployJob(prior)); }
+  const jobId = crypto.randomUUID(), job = { jobId, number, ownerId: account?.id || '', username: account?.username || '', deviceId: String(body.deviceId || '').slice(0, 100), status: 'pending', step: 'queued', message: 'Starting server...', retryCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), logs: [] };
+  deploymentJobs[jobId] = job; deployLog(job, 'queued', { number });
+  try { saveDeploymentJobs(); } catch (_) {}
+  res.status(202).json(publicDeployJob(job));
+  setImmediate(() => runDeployJob(job).catch(e => console.error('[Deploy ' + jobId + ']', e.message || e)));
+});
+app.get(['/deploy/status/:jobId', '/api/deploy/status/:jobId'], async (req, res) => {
+  const job = deploymentJobs[String(req.params.jobId || '')];
+  if (!job) return res.status(404).json({ success: false, error: 'Deploy job expired. Please get a new code.' });
+  if (['pending','running','retrying','failed'].includes(job.status) && Date.now() - Date.parse(job.updatedAt || job.createdAt) > DEPLOY_MAX_AGE) {
+    const active = await detectActiveDeploySession(job.number, job.engine);
+    if (active.connected) setDeployJob(job, { status: 'already_connected', step: 'active_session', message: 'Bot already connected.', alreadyConnected: true });
+  }
+  return res.json(publicDeployJob(job));
 });
 
 app.post('/request-pairing', async (req, res) => {
@@ -5471,7 +5616,7 @@ app.post('/api/managebot/update', (req, res) => {
   const { number } = auth;
   const feature = String(req.body.feature || '').trim();
   const value = req.body.value;
-  const allowed = new Set(['mode','prefix','statusReactEmoji','autotyping','autorecording','anticall','antidelete','autostatusview','autostatusreact','autoreact','menutag','infotip',
+  const allowed = new Set(['mode','prefix','statusReactEmoji','autotyping','autorecording','anticall','antidelete','antiedit','autostatusview','autostatusreact','autoreact','menutag','menunumbered','infotip',
     'antilink','antibot','antitaggroup','antichfwd','antibadword','antispam','welcome','goodbye','ghostMode','useOwnName','hideWatermark','hideHeader','groupPrivate','groupAllow','botName','ownerName','channelLink']);
   const s = getManageBotSettings(number);
   if (!feature || !allowed.has(feature) && !feature.startsWith('g:')) return res.status(400).json({ success: false, error: 'Unsupported setting.' });
@@ -5487,13 +5632,23 @@ app.post('/api/managebot/update', (req, res) => {
     s.prefix = ['.'].concat([...new Set(list.filter(x => x !== '.'))]);
   } else if (['botName','ownerName','channelLink'].includes(feature)) {
     s.owner[feature] = String(value || '').slice(0, 500);
-  } else if (['autotyping','autorecording','anticall','antidelete','autostatusview','autostatusreact','autoreact','menutag','infotip'].includes(feature)) {
+  } else if (['autotyping','autorecording','anticall','antidelete','antiedit','autostatusview','autostatusreact','autoreact','menutag','menunumbered','infotip'].includes(feature)) {
     s.features[feature] = !!value;
   } else {
     s[feature] = value;
   }
   manageBotSettings[number] = s; saveManageBotSettings();
-  return res.json({ success: true, settings: s });
+  // Keep the engine's per-number runtime state aligned. The bridge key is
+  // server-only and the target engine comes from the authenticated bot record;
+  // settings can never be broadcast to another user's session.
+  const engine = String(auth.record.engine || '').replace(/\/+$/, '');
+  if (engine && ENGINE_URLS.includes(engine)) {
+    fetchFromEngine(engine, '/api/managebot/settings', {
+      method: 'POST', _timeoutMs: 5000,
+      body: JSON.stringify({ number, settings: s })
+    }).catch(error => console.error('[Manage Bot] engine settings sync failed:', error.message || error));
+  }
+  return res.json({ success: true, settings: s, synced: !!engine });
 });
 
 app.get('/api/managebot/premium', (req, res) => {
