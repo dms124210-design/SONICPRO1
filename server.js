@@ -37,15 +37,35 @@ function safeSupabaseErrorText(error) {
 // settings and user data with empty local defaults during boot.
 let supabaseStateReady = !supabase;
 const SUPABASE_STATE_TABLE = 'app_state';
+// Remember successful snapshots and in-flight writes per key. Hot request
+// paths sometimes call multiple save helpers with the same state; an identical
+// upsert only creates database churn and never changes app behavior.
+const supabaseLastWrittenSnapshots = new Map();
+const supabasePendingWrites = new Map();
 function queueSupabaseStateWrite(key, value) {
   if (!supabase) return Promise.resolve(false);
   const snapshot = JSON.parse(JSON.stringify(value));
-  supabaseWriteChain = supabaseWriteChain.then(async () => {
+  const serialized = JSON.stringify(snapshot);
+  const pending = supabasePendingWrites.get(key);
+  if (pending && pending.serialized === serialized) return pending.promise;
+  if (!pending && supabaseLastWrittenSnapshots.get(key) === serialized) return Promise.resolve(true);
+  const record = { serialized, promise: null };
+  const write = supabaseWriteChain.then(async () => {
     const { error } = await supabase.from(SUPABASE_STATE_TABLE).upsert({ key, value: snapshot, updated_at: new Date().toISOString() }, { onConflict: 'key' });
     if (error) throw error;
+    supabaseLastWrittenSnapshots.set(key, serialized);
     return true;
-  }).catch(error => { rememberSupabaseError(error); console.error('[Supabase] State save failed (' + key + '):', error.message || error); return false; });
-  return supabaseWriteChain;
+  }).catch(error => {
+    if (supabaseLastWrittenSnapshots.get(key) === serialized) supabaseLastWrittenSnapshots.delete(key);
+    rememberSupabaseError(error);
+    console.error('[Supabase] State save failed (' + key + '):', error.message || error);
+    return false;
+  });
+  supabaseWriteChain = write;
+  record.promise = write;
+  supabasePendingWrites.set(key, record);
+  write.then(() => { if (supabasePendingWrites.get(key) === record) supabasePendingWrites.delete(key); });
+  return write;
 }
 function persistSupabaseState(key, value) {
   // Until hydration completes, local startup defaults are only a cache and
@@ -58,7 +78,7 @@ async function hydrateSupabaseState(force = false) {
   // Each API request used to re-download every shared JSON state blob after only 1.5s.
   // That includes community messages, private support and social/announcement history.
   // Keep a short server-side freshness window instead; writes still persist immediately.
-  if (!force && Date.now() - supabaseHydrateAt < 30000) return;
+  if (!force && Date.now() - supabaseHydrateAt < 60000) return;
   if (supabaseHydratePromise) return supabaseHydratePromise;
   supabaseHydratePromise = (async () => {
     const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events'];
@@ -136,13 +156,14 @@ async function hydrateSupabaseState(force = false) {
     supabaseStateReady = true;
     supabaseUsersReady = true;
     if (Array.isArray(state['deployment-events'])) {
+      const beforeEvents = JSON.stringify(deploymentEvents);
       const mergedEvents = new Map();
       for (const event of [...deploymentEvents, ...state['deployment-events']]) {
         const at = event && new Date(event.at);
         if (at && Number.isFinite(at.getTime())) mergedEvents.set(at.toISOString(), { at: at.toISOString() });
       }
       deploymentEvents = Array.from(mergedEvents.values()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-      saveDeploymentEvents();
+      if (JSON.stringify(deploymentEvents) !== beforeEvents) saveDeploymentEvents();
     }
     const cloudDeployCount = Number(state['deployment-count']);
     const safeDeployCount = Math.max(Number(lifetimeDeploymentCount) || 0, Number.isFinite(cloudDeployCount) ? cloudDeployCount : 0, uniqueBotsSafeCount());
@@ -166,12 +187,13 @@ async function hydrateSupabaseState(force = false) {
         if (!key || merged.some(item => keyFor(item.url) === key)) continue;
         merged.push({ ...configured, id: uniqueServerId(String(configured.id || 'configured-server-' + (merged.length + 1)), merged) });
       }
+      const serversChanged = JSON.stringify(SERVER_LIST) !== JSON.stringify(merged);
       SERVER_LIST = merged;
-      saveJsonFile(SERVERS_FILE, SERVER_LIST);
       refreshServerUrls();
-      // Persist the completed registry so the same four-server list is used
-      // by subsequent Vercel invocations and other app instances.
-      await queueSupabaseStateWrite('servers', SERVER_LIST);
+      // saveJsonFile also persists this key to Supabase. Only call it when the
+      // merged registry really changed; the old path wrote the same row twice
+      // on every hydration.
+      if (serversChanged) saveJsonFile(SERVERS_FILE, SERVER_LIST);
     }
     if (state['admin-controls'] && typeof state['admin-controls'] === 'object') {
       const cloudControls = state['admin-controls'];
@@ -1607,7 +1629,14 @@ app.post('/request-pairing', async (req, res) => {
         });
         const j = await r.json().catch(() => ({}));
         if (r.status === 409 && j.code === 'ALREADY_CONNECTED') { upstream = r; data = j; usedEngine = base; break; }
-        if (r.ok && j.success) { upstream = r; data = j; usedEngine = base; break; }
+        if (r.ok && j.success) {
+          const candidateCode = String(j.pairingCode || j.code || j.pairing_code || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+          if (/^[0-9A-HJKMNP-TV-Z]{8}$/.test(candidateCode)) { upstream = r; data = j; usedEngine = base; break; }
+          // An engine can return HTTP 200 with an empty/stale code while
+          // starting up. Fail over rather than rejecting the user's request.
+          lastError = 'A bot server did not return a valid WhatsApp pairing code.';
+          continue;
+        }
         lastError = j.error || ('Server ' + (SERVER_LIST.findIndex(x => x.url === base) + 1) + ' could not generate code');
         // A 429 can mean this server is full or rate-limited; try the next
         // server. A 400 is a request validation error and will not improve on retry.
