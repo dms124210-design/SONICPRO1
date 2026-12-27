@@ -1778,8 +1778,8 @@ async function runDeployJob(job) {
       const payload = e && e.data && typeof e.data === 'object' ? e.data : {};
       const code = String((e && e.code) || payload.code || payload.errorCode || '').toUpperCase();
       const message = String((e && e.message) || payload.error || payload.message || '');
-      return ['SLOTS_FULL', 'SERVER_FULL', 'CAPACITY_FULL', 'SERVERS_FULL'].includes(code) ||
-        /server(?:'s)? slots? (?:are )?full|no free slots|capacity full|maximum sessions reached|all server slots are full/i.test(message);
+      return ['SLOTS_FULL', 'SERVER_FULL', 'CAPACITY_FULL', 'SERVERS_FULL', 'NO_CAPACITY', 'NO_FREE_SLOTS'].includes(code) ||
+        /server(?:'s)?(?:\s+slots?)?\s+(?:are\s+)?full|no free slots|capacity(?: is)? full|maximum sessions reached|all server slots are full|no available slots/i.test(message);
     };
     const allFull = failures.length === ordered.length && failures.every(full);
     const rateLimited = failures.some(e => Number(e && e.status) === 429 ||
