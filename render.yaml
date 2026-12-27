@@ -16,4 +16,4 @@ services:
       - key: DATA_DIR
         value: /var/data
       # Add credentials as private Render Environment Variables when deploying here;
-      # Vercel uses the three SUPABASE_* variables documented in VERCEL_SUPABASE_SETUP.md.
+      # Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN as private environment variables on Render and Vercel.

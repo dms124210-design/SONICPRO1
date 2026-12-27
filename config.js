@@ -2,8 +2,8 @@
 /*
  * SONIC PRO - CENTRAL CONFIGURATION
  * ---------------------------------------------------------------------------
- * Supabase production credentials are read from hosting environment variables.
- * Do not hardcode or commit real Supabase keys in this file.
+ * Turso production credentials are read from hosting environment variables.
+ * Do not hardcode or commit real Turso auth tokens in this file.
  * config.local.js is supported for private local development and is git-ignored.
  *
  * After editing this file, restart the server (Railway/Render do it for you
@@ -35,27 +35,9 @@ const PREMIUM_PRICE_PER_MONTH = firstNumber(process.env.PREMIUM_PRICE_KSH, local
 const PREMIUM_PRICE_TWO_MONTHS = firstNumber(process.env.PREMIUM_PRICE_TWO_MONTHS_KSH, local.PREMIUM_PRICE_TWO_MONTHS_KSH, 140);
 const COIN_RATE_PER_COIN = firstNumber(process.env.COIN_RATE_KSH, local.COIN_RATE_KSH, 2);
 
-// Supabase credentials. Set all three values in Vercel Environment Variables.
-// The secret key is server-only and is the credential used for database writes.
-// Never place the secret key in browser code or commit it to the repository.
-const supabaseUrl = firstText(
-  process.env.SUPABASE_URL,
-  local.supabaseUrl, local.SUPABASE_URL,
-  ''
-);
-const supabasePublishableKey = firstText(
-  process.env.SUPABASE_PUBLISHABLE_KEY,
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-  local.supabasePublishableKey, local.SUPABASE_PUBLISHABLE_KEY,
-  ''
-);
-const supabaseKey = firstText(
-  process.env.SUPABASE_SECRET_KEY,
-  process.env.SUPABASE_SERVICE_ROLE_KEY, // legacy Supabase service_role key
-  local.supabaseSecretKey, local.SUPABASE_SECRET_KEY,
-  local.supabaseKey, local.SUPABASE_SERVICE_ROLE_KEY,
-  ''
-);
+const tursoDatabaseUrl = firstText(process.env.TURSO_DATABASE_URL, local.TURSO_DATABASE_URL, '');
+const tursoAuthToken = firstText(process.env.TURSO_AUTH_TOKEN, local.TURSO_AUTH_TOKEN, '');
+
 
 const MPESA = Object.assign({
   // 'manual'  -> the buyer sends the money with M-Pesa and submits the M-Pesa
@@ -101,13 +83,10 @@ module.exports = Object.freeze({
   APP_URL: firstText(process.env.APP_URL, local.APP_URL),
 
   // -------------------------------------------------------------------------
-  // SUPABASE (persistent database - keeps users, coins, payments, settings)
+  // TURSO / libSQL (persistent database - server-side credentials only)
   // -------------------------------------------------------------------------
-  SUPABASE_URL: supabaseUrl,
-  SUPABASE_PUBLISHABLE_KEY: supabasePublishableKey,
-  // Secret key is server-only. Never expose it to browser code.
-  SUPABASE_SECRET_KEY: supabaseKey,
-  SUPABASE_SERVICE_ROLE_KEY: supabaseKey, // legacy compatibility
+  TURSO_DATABASE_URL: tursoDatabaseUrl,
+  TURSO_AUTH_TOKEN: tursoAuthToken,
 
   // -------------------------------------------------------------------------
   // SESSIONS + BOT BRIDGE
