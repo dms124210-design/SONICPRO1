@@ -355,19 +355,32 @@ const ENGINE_URL = ENGINE_URLS[0] || 'https://kingmd-v4-254.up.railway.app';
 // sessions across all enabled servers; failed/full servers are skipped and
 // the remaining servers are tried in the same rotated order.
 let pairingRotationCursor = ENGINE_URLS.length ? crypto.randomInt(0, ENGINE_URLS.length) : 0;
-function getRotatedPairingServers() {
-  const available = [...ENGINE_URLS];
+function getRotatedPairingServers(account, avoidEngine) {
+  const admin = isAdminAccount(account);
+  const premium = isPremiumUser(account);
+  // Public users must never be routed to admin-only servers. Premium-only
+  // servers are reserved for premium accounts; admins/owners can use both.
+  const available = SERVER_LIST
+    .filter(server => server && server.enabled !== false && /^https:\/\//i.test(String(server.url || '')))
+    .filter(server => admin || !server.adminOnly)
+    .filter(server => admin || premium || !server.premiumOnly)
+    .map(server => String(server.url).replace(/\/+$/, ''));
   if (available.length < 2) return available;
   const start = pairingRotationCursor % available.length;
   pairingRotationCursor = (pairingRotationCursor + 1) % available.length;
-  return available.slice(start).concat(available.slice(0, start));
+  const rotated = available.slice(start).concat(available.slice(0, start));
+  const avoid = String(avoidEngine || '').replace(/\/+$/, '');
+  if (avoid && rotated.length > 1) {
+    const index = rotated.indexOf(avoid);
+    if (index >= 0) rotated.push(...rotated.splice(index, 1));
+  }
+  return rotated;
 }
 
-// Select servers by live utilization first, then rotate ties. This prevents a
-// serverless Vercel instance (whose in-memory cursor can reset per request)
-// from repeatedly choosing the same first healthy server.
-async function getLoadBalancedPairingServers() {
-  const rotated = getRotatedPairingServers();
+// Select eligible servers by live utilization first, then rotate ties. This
+// keeps premium/admin-only access rules consistent with the server fleet UI.
+async function getLoadBalancedPairingServers(account, avoidEngine) {
+  const rotated = getRotatedPairingServers(account, avoidEngine);
   if (rotated.length < 2) return rotated;
   const stats = await Promise.all(rotated.map(async (url, order) => {
     const entry = SERVER_LIST.find(x => String(x.url || '').replace(/\/+$/, '') === url);
@@ -384,7 +397,9 @@ async function getLoadBalancedPairingServers() {
       return { url, order, capacity, used: 0, healthy: false, full: false };
     }
   }));
+  const avoid = String(avoidEngine || '').replace(/\/+$/, '');
   return stats.sort((a, b) => {
+    if (avoid && (a.url === avoid) !== (b.url === avoid)) return a.url === avoid ? 1 : -1;
     if (a.full !== b.full) return a.full ? 1 : -1;
     if (a.healthy !== b.healthy) return a.healthy ? -1 : 1;
     const loadA = a.used / a.capacity, loadB = b.used / b.capacity;
@@ -1604,7 +1619,7 @@ app.post('/request-qr', async (req, res) => {
     let lastError = 'QR server is unavailable.';
     // Do not wait for a count request to every sleeping engine before opening
     // the scanner. Rotate through configured engines and fail over on errors.
-    const qrEngines = getRotatedPairingServers();
+    const qrEngines = getRotatedPairingServers(currentUser(req));
     for (const base of qrEngines) {
       try {
         const upstream = await fetch(base + '/api/qr?deviceId=' + encodeURIComponent(deviceId), {
@@ -1711,7 +1726,8 @@ async function runDeployJob(job) {
     // One deployment request gets one rotated pass through the fleet. A server
     // is never sent a second pairing request in this job; on any failure move
     // immediately to the next enabled server instead of restarting the loop.
-    const ordered = getRotatedPairingServers();
+    const jobAccount = users.find(u => String(u.id) === String(job.ownerId)) || null;
+    const ordered = getRotatedPairingServers(jobAccount, job.avoidEngine);
     if (!ordered.length) {
       setDeployJob(job, { status: 'failed', step: 'failed', errorCode: 'NO_SERVER',
         message: 'No usable bot server is configured.', error: 'Add or enable a bot server and try again.' });
@@ -1808,8 +1824,31 @@ app.post(['/deploy', '/api/deploy'], async (req, res) => {
   const localExisting = botRecords.find(b => normalizePhone(b.number) === number);
   if (localExisting && normalizeBotState(localExisting.state) === 'online') return res.json({ success: true, jobId: 'active-' + number, status: 'already_connected', message: 'Bot already connected.', alreadyConnected: true, number });
   const prior = findDeployJob(number, account?.id || '');
-  if (prior) { runDeployJob(prior).catch(() => {}); return res.json(publicDeployJob(prior)); }
-  const jobId = crypto.randomUUID(), job = { jobId, number, ownerId: account?.id || '', username: account?.username || '', deviceId: String(body.deviceId || '').slice(0, 100), status: 'pending', step: 'queued', message: 'Starting server...', retryCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), logs: [] };
+  let avoidPreviousEngine = '';
+  if (prior && ['pending', 'running', 'retrying'].includes(prior.status)) {
+    return res.json(publicDeployJob(prior));
+  }
+  if (prior && prior.status === 'ready' && prior.sessionCreated === true) {
+    avoidPreviousEngine = prior.engine || '';
+    const activePrior = await detectActiveDeploySession(number, prior.engine);
+    if (activePrior.connected) {
+      return res.json({ success: true, jobId: 'active-' + number, status: 'already_connected',
+        message: 'Bot already connected.', alreadyConnected: true, number });
+    }
+    await cleanupDeploySession(prior);
+    prior.sessionCreated = false;
+    prior.status = 'cancelled';
+    prior.step = 'replaced';
+    prior.updatedAt = new Date().toISOString();
+    const oldRecord = botRecords.find(b => normalizePhone(b.number) === number);
+    if (oldRecord && String(oldRecord.state || '').toLowerCase() === 'pairing') {
+      oldRecord.state = 'offline';
+      oldRecord.updatedAt = new Date().toISOString();
+      saveJsonFile(BOTS_FILE, botRecords);
+    }
+    try { saveDeploymentJobs(); } catch (_) {}
+  }
+  const jobId = crypto.randomUUID(), job = { jobId, number, ownerId: account?.id || '', avoidEngine: avoidPreviousEngine, username: account?.username || '', deviceId: String(body.deviceId || '').slice(0, 100), status: 'pending', step: 'queued', message: 'Starting server...', retryCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), logs: [] };
   deploymentJobs[jobId] = job; deployLog(job, 'queued', { number });
   try { saveDeploymentJobs(); } catch (_) {}
   res.status(202).json(publicDeployJob(job));
@@ -1863,7 +1902,31 @@ app.post('/request-pairing', async (req, res) => {
     // Start at a rotating server instead of always sending every first
     // request to Server 1. If a server is sleeping, full, or unreachable,
     // continue to the next server in the rotated list.
-    const orderedEngines = await getLoadBalancedPairingServers();
+    // If the user asks for a fresh code while the previous code is still
+    // pending, release that unused pairing session on its original server
+    // before routing the new request. Never remove a connected WhatsApp bot.
+    const previousPairing = botRecords.find(b => normalizePhone(b.number) === phoneNumber);
+    const avoidPreviousEngine = previousPairing && previousPairing.engine ? previousPairing.engine : '';
+    if (previousPairing && ['pairing', 'pending'].includes(String(previousPairing.state || '').toLowerCase())) {
+      const activePrevious = await detectActiveDeploySession(phoneNumber, previousPairing.engine);
+      if (!activePrevious.connected && previousPairing.engine) {
+        try {
+          await withTimeout(fetchFromEngine(previousPairing.engine,
+            '/api/session/' + encodeURIComponent(phoneNumber),
+            { method: 'DELETE', _timeoutMs: 5000 }), 5500, 'Previous pairing cleanup timed out');
+          previousPairing.state = 'offline';
+          previousPairing.updatedAt = new Date().toISOString();
+          saveJsonFile(BOTS_FILE, botRecords);
+        } catch (cleanupError) {
+          // A stale session on one server must not block trying another
+          // eligible server; the next /api/pair attempt will report if it
+          // still owns the number.
+          console.warn('[Pairing] Could not clear previous pending session:', cleanupError.message || cleanupError);
+        }
+      }
+    }
+
+    const orderedEngines = await getLoadBalancedPairingServers(account, avoidPreviousEngine);
 
     let upstream = null;
     let data = null;
