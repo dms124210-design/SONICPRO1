@@ -283,7 +283,7 @@
         if (d && d.code === 'FROZEN') return EH.frozenSheet(d.reason);
         if (d && d.errorCode === 'PAIR_EXPIRED') return EH.toast('Pair code expired, tap to get new code', 'er');
         if (d && d.alreadyConnected) return EH.toast('Number already has active bot', 'ok');
-        if (d && d.code === 'SERVERS_FULL') return EH.serversFull();
+        if (d && (d.code === 'SERVERS_FULL' || d.code === 'SLOTS_FULL' || d.errorCode === 'SLOTS_FULL' || d.errorCode === 'SERVERS_FULL')) return EH.serversFull();
         if (d && (d.code === 'SERVERS_UNAVAILABLE' || d.code === 'SERVER_UNAVAILABLE')) return EH.toast('Bot server is currently unavailable. Please try again shortly.', 'er');
         EH.toast('Could not generate a pair code. Please try again.', 'er');
       };
@@ -365,7 +365,7 @@
           }
           else if (d.code === 'NO_BOT_SPACE') EH.spaceFull();
           else if (d.code === 'DB_FULL') EH.dbFull();
-          else if (d.code === 'SERVERS_FULL') EH.serversFull();
+          else if (d.code === 'SERVERS_FULL' || d.code === 'SLOTS_FULL' || d.errorCode === 'SLOTS_FULL' || d.errorCode === 'SERVERS_FULL') EH.serversFull();
           else if (d.code === 'FROZEN' || d.frozen) EH.frozenSheet(d.reason);
           else if (d.code === 'BANNED') EH.sheet({ title: 'Banned from deploying', html: '<div style="text-align:center"><div style="font-size:2.2rem;margin:.1rem 0 .4rem">🚫</div><p style="line-height:1.6;margin:0 0 .4rem">You have been banned from using this bot by an admin.</p><p style="color:var(--muted,#8892a6);font-size:.88rem;line-height:1.55;margin:0 0 .8rem">If this was a mistake, contact support.</p><a class="btn block tap" href="https://t.me/real_emmyhenz" target="_blank" rel="noopener">' + ic('chat') + ' Contact support</a></div>' });
           else if (d.code === 'SERVERS_UNAVAILABLE' || d.code === 'SERVER_UNAVAILABLE') EH.toast('Bot server is currently unavailable. Please try again shortly.', 'er');
