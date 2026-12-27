@@ -283,7 +283,9 @@
         if (d && d.code === 'FROZEN') return EH.frozenSheet(d.reason);
         if (d && d.errorCode === 'PAIR_EXPIRED') return EH.toast('Pair code expired, tap to get new code', 'er');
         if (d && d.alreadyConnected) return EH.toast('Number already has active bot', 'ok');
-        EH.toast(d && d.message === 'Server is waking up, retrying...' ? 'Server is waking up, retrying...' : 'Could not generate a pair code. Please try again.', 'er');
+        if (d && d.code === 'SERVERS_FULL') return EH.serversFull();
+        if (d && (d.code === 'SERVERS_UNAVAILABLE' || d.code === 'SERVER_UNAVAILABLE')) return EH.toast('Bot server is currently unavailable. Please try again shortly.', 'er');
+        EH.toast('Could not generate a pair code. Please try again.', 'er');
       };
       var handle = function (d) {
         if (!d) return;
@@ -354,7 +356,7 @@
             if (d.mode === 'qr' && (d.qrImage || d.qr)) { d.deviceId = EH.devId(); d.qr = d.qrImage || d.qr; showQr(d, phone); } else showCode(d.pairingCode, phone, d.expiresInMs); paintBots(); EH.buzz(25);
             EH.toast(fixedNum ? 'Number corrected to +' + phone + ' (no 0 after the country code). Pairing code ready!' : (d.mode === 'qr' ? 'QR code ready!' : 'Pairing code ready!') + (d.serverInfo && d.serverInfo.serverUsed ? ' Server: ' + d.serverInfo.serverUsed : ''), 'ok');
             if (EH.user) EH.refreshUser().then(paintBots); $('[data-phone]', body).value = '';
-          } else if (d.code === 'NEED_ALTCHA') EH.toast(d.error || 'Please tick the verification box', 'er');
+          } else if (d.code === 'NEED_ALTCHA') EH.toast('Please complete the verification check first.', 'er');
           else if (d.code === 'CONFIRM_REPLACE') EH.confirm({ title: 'This bot is already online', text: 'Do you want to delete the old bot and link a new one?', ok: 'Yes, delete the old bot', danger: true }).then(function (y) { if (y) pair(phone, true); });
           else if (d.code === 'ALREADY_ONLINE') {
             var so = EH.sheet({ title: 'This number already has a bot', html: '<div style="text-align:center;padding:2px 4px 0"><img src="/img/logo/logo.png" alt="" style="width:68px;height:68px;border-radius:19px;box-shadow:0 8px 26px rgba(var(--p-rgb),.4)"><p class="sub" style="margin:14px 0 2px;line-height:1.55;font-size:14.5px;color:var(--t1)">' + EH.esc('Oops! This bot was deployed on another device or account.' + (EH.user ? '' : ' Please sign in to the account that deployed it to be able to link it again.')) + '</p></div><div style="text-align:left;margin-top:14px"><div style="font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--t2);margin-bottom:8px">Or unlink it from WhatsApp</div><ol style="list-style:none;margin:0;padding:0;counter-reset:st">' + ['Open <b>WhatsApp</b> on the phone that has this number.', 'Tap the <b>three dots</b>, then <b>Linked devices</b>.', 'Tap the old bot, then tap <b>Log out</b>.', 'Come back here and link it again.'].map(function (t, i) { return '<li style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;margin-bottom:8px;border-radius:14px;background:var(--s3);border:1px solid var(--line);font-size:13.5px;line-height:1.5;color:var(--t1)"><span style="flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:800;color:#fff;background:linear-gradient(135deg,var(--p),var(--p2))">' + (i + 1) + '</span><span>' + t + '</span></li>'; }).join('') + '</ol></div><div class="btns" style="margin-top:16px">' + (EH.user ? '<button class="btn tap" data-del1>Delete the bot first</button>' : '<button class="btn tap" data-si>Sign in</button>') + '</div>' });
@@ -366,7 +368,8 @@
           else if (d.code === 'SERVERS_FULL') EH.serversFull();
           else if (d.code === 'FROZEN' || d.frozen) EH.frozenSheet(d.reason);
           else if (d.code === 'BANNED') EH.sheet({ title: 'Banned from deploying', html: '<div style="text-align:center"><div style="font-size:2.2rem;margin:.1rem 0 .4rem">🚫</div><p style="line-height:1.6;margin:0 0 .4rem">You have been banned from using this bot by an admin.</p><p style="color:var(--muted,#8892a6);font-size:.88rem;line-height:1.55;margin:0 0 .8rem">If this was a mistake, contact support.</p><a class="btn block tap" href="https://t.me/real_emmyhenz" target="_blank" rel="noopener">' + ic('chat') + ' Contact support</a></div>' });
-          else EH.toast(d.error || 'Pairing failed', 'er');
+          else if (d.code === 'SERVERS_UNAVAILABLE' || d.code === 'SERVER_UNAVAILABLE') EH.toast('Bot server is currently unavailable. Please try again shortly.', 'er');
+          else EH.toast('Could not complete pairing. Please try again.', 'er');
         });
       }).catch(function () { busy = false; btn.classList.remove('busy'); EH.toast('Network error. Try again.', 'er'); });
     }
