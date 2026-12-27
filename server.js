@@ -11,7 +11,6 @@ const AUTHOR = require('./author');
 const multer = require('multer');
 const APP_CONFIG = require('./config');
 const { createTursoClient, TURSO_CONFIGURED, TURSO_CONFIG_SOURCE } = require('./turso.config');
-const { classifyServers, orderAvailable, policyEligible } = require('./lib/pairing-allocator');
 
 // Turso/libSQL is the persistent store for Vercel/serverless deployments.
 const tursoClient = createTursoClient();
@@ -437,28 +436,6 @@ function serverInfoForEngine(engineUrl) {
 function serverStatsConfig() {
   return { totalServers: ENGINE_URLS.length, activeServers: ENGINE_URLS.length,
     totalSlots: SERVER_LIST.filter(x => x.enabled !== false).reduce((n, x) => n + Math.max(0, Number(x.capacity) || 25), 0) };
-}
-
-// Build candidates from the live fleet for the current account. Policy flags are
-// evaluated before capacity: Premium-only and Admin-only remain hard filters,
-// while an unresponsive engine is never treated as an available slot.
-async function getEligiblePairingFleet(account) {
-  const identity = account ? { ...account, isPremium: isPremiumUser(account), isAdmin: isAdminAccount(account), isOwner: isOwner(account.email, account.phone, account.githubUsername) } : null;
-  const configured = SERVER_LIST.filter(server => server && server.enabled !== false);
-  const rows = await Promise.all(configured.map(async (server, order) => {
-    const capacity = Math.max(0, Number(server.capacity) || 25);
-    try {
-      const count = await fetchFromEngine(String(server.url).replace(/\/+$/, ''), '/api/count', { _timeoutMs: 3500 });
-      return { server, url: String(server.url).replace(/\/+$/, ''), used: serverBotCount(count), capacity, live: true, order };
-    } catch (_) {
-      return { server, url: String(server.url).replace(/\/+$/, ''), used: 0, capacity, live: false, order };
-    }
-  }));
-  const classified = classifyServers(rows, identity);
-  // Rotate only among servers that are both policy-eligible and confirmed live
-  // with room. A request therefore cannot pile onto one preferred server.
-  const available = orderAvailable(classified.available, pairingRotationCursor++);
-  return { ...classified, available, ordered: available };
 }
 
 const upload = multer({
@@ -1627,13 +1604,7 @@ app.post('/request-qr', async (req, res) => {
     let lastError = 'QR server is unavailable.';
     // Do not wait for a count request to every sleeping engine before opening
     // the scanner. Rotate through configured engines and fail over on errors.
-    const fleet = await getEligiblePairingFleet(account);
-    const qrEngines = fleet.ordered.map(row => row.url);
-    if (!qrEngines.length) {
-      const full = fleet.allEligibleFull;
-      return res.status(503).json({ success: false, code: full ? 'SERVERS_FULL' : 'SERVERS_UNAVAILABLE',
-        error: full ? 'All available bot server slots are full. The admin has been notified.' : 'No eligible live bot server is available right now.' });
-    }
+    const qrEngines = getRotatedPairingServers();
     for (const base of qrEngines) {
       try {
         const upstream = await fetch(base + '/api/qr?deviceId=' + encodeURIComponent(deviceId), {
@@ -1740,14 +1711,10 @@ async function runDeployJob(job) {
     // One deployment request gets one rotated pass through the fleet. A server
     // is never sent a second pairing request in this job; on any failure move
     // immediately to the next enabled server instead of restarting the loop.
-    const account = users.find(u => String(u.id) === String(job.ownerId)) || null;
-    const fleet = await getEligiblePairingFleet(account);
-    const ordered = fleet.ordered.map(row => row.url);
+    const ordered = getRotatedPairingServers();
     if (!ordered.length) {
-      const full = fleet.allEligibleFull;
-      setDeployJob(job, { status: 'failed', step: 'failed', errorCode: full ? 'SLOTS_FULL' : 'NO_SERVER',
-        message: full ? 'All bot server slots are full.' : 'No eligible live bot server is available.',
-        error: full ? 'Please try again after a slot becomes available.' : 'No online server currently meets this account’s server access rules.' });
+      setDeployJob(job, { status: 'failed', step: 'failed', errorCode: 'NO_SERVER',
+        message: 'No usable bot server is configured.', error: 'Add or enable a bot server and try again.' });
       return;
     }
 
@@ -1767,6 +1734,7 @@ async function runDeployJob(job) {
         const compact = String(data.pairingCode || data.code || data.pairing_code || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
         if (compact !== 'SONICPRO' && !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(compact)) throw new Error('The bot server did not return a valid pair code.');
         const realCode = compact.slice(0, 4) + (compact.length > 4 ? '-' + compact.slice(4) : '');
+        const account = users.find(u => String(u.id) === String(job.ownerId)) || null;
         const botPassword = getOrCreateBotPassword(job.number, account);
         const existing = botRecords.find(b => normalizePhone(b.number) === job.number);
         const record = { ownerId: job.ownerId || existing?.ownerId || '', username: job.username || existing?.username || '',
@@ -1888,8 +1856,7 @@ app.post('/request-pairing', async (req, res) => {
     // Start at a rotating server instead of always sending every first
     // request to Server 1. If a server is sleeping, full, or unreachable,
     // continue to the next server in the rotated list.
-    const fleet = await getEligiblePairingFleet(account);
-    const orderedEngines = fleet.ordered.map(row => row.url);
+    const orderedEngines = await getLoadBalancedPairingServers();
 
     let upstream = null;
     let data = null;
@@ -1942,13 +1909,7 @@ app.post('/request-pairing', async (req, res) => {
     }
 
     if (!upstream || !data) {
-      // A full response is valid only when every policy-eligible server was
-      // confirmed live and its measured capacity was exhausted (or every
-      // candidate explicitly rejected the pair for capacity). Policy-only
-      // exclusion and offline engines must never be reported as "full".
-      const onlyCapacity = orderedEngines.length === 0
-        ? fleet.allEligibleFull
-        : sawCapacityFailure && !sawOtherFailure;
+      const onlyCapacity = sawCapacityFailure && !sawOtherFailure && lastError === 'FULL';
       return res.status(onlyCapacity ? 503 : 503).json({
         success: false,
         code: onlyCapacity ? 'SERVERS_FULL' : 'SERVERS_UNAVAILABLE',
@@ -3121,11 +3082,9 @@ app.get('/api/admin/db/sessions-breakdown', requireUser, adminOnly, async (req, 
 
 // ===== MULTI-SERVER REGISTRY =====
 function serverBotCount(data) {
-  if (!data || typeof data !== 'object') return 0;
   if (Array.isArray(data.numbers)) return new Set(data.numbers.map(normalizePhone).filter(Boolean)).size;
-  if (data.bots && typeof data.bots === 'object') return new Set(Object.keys(data.bots).map(normalizePhone).filter(Boolean)).size;
-  const count = Number(data.total ?? data.count ?? data.botsCount ?? 0);
-  return Number.isFinite(count) && count >= 0 ? count : 0;
+  if (data.bots && typeof data.bots === 'object') return Object.keys(data.bots).map(normalizePhone).filter(Boolean).length;
+  return Number(data.total ?? data.count ?? data.botsCount ?? 0) || 0;
 }
 
 async function listRegisteredServers() {

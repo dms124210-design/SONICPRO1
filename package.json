@@ -11,7 +11,7 @@
     "start": "node server.js",
     "build": "node --check server.js && node --check author.js && node --check herokuapi.js && node --check api/index.js && node --check turso.config.js",
     "dev": "node server.js",
-    "test": "node test/author.test.js && node test/pairing-allocator.test.js"
+    "test": "node test/author.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
