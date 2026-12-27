@@ -10,92 +10,106 @@ const bcrypt = require('bcryptjs');
 const AUTHOR = require('./author');
 const multer = require('multer');
 const APP_CONFIG = require('./config');
-const { createSupabaseClient, SUPABASE_CONFIGURED, SUPABASE_CONFIG_SOURCE } = require('./supabase.config');
+const { createTursoClient, TURSO_CONFIGURED, TURSO_CONFIG_SOURCE } = require('./turso.config');
 
-// Supabase is the persistent store for Vercel/serverless deployments.
-const supabase = createSupabaseClient();
-let supabaseWriteChain = Promise.resolve();
-let supabaseHydrateAt = 0;
-let supabaseHydratePromise = null;
-let supabaseUsersReady = !supabase;
-let lastSupabaseError = null;
-function rememberSupabaseError(error) {
-  if (!error) { lastSupabaseError = null; return; }
-  lastSupabaseError = {
+// Turso/libSQL is the persistent store for Vercel/serverless deployments.
+const tursoClient = createTursoClient();
+let tursoWriteChain = Promise.resolve();
+let tursoHydrateAt = 0;
+let tursoHydratePromise = null;
+let tursoUsersReady = !tursoClient;
+let lastTursoError = null;
+function rememberTursoError(error) {
+  if (!error) { lastTursoError = null; return; }
+  lastTursoError = {
     code: String(error.code || error.status || 'UNKNOWN').slice(0, 40),
-    message: String(error.message || 'Supabase request failed').replace(/https?:\/\/[^\s)]+/g, '[database-url]').slice(0, 240),
+    message: String(error.message || 'Turso request failed').replace(/https?:\/\/[^\s)]+/g, '[database-url]').slice(0, 240),
     hint: String(error.hint || '').slice(0, 180)
   };
 }
-function safeSupabaseErrorText(error) {
+function safeTursoErrorText(error) {
   const code = String(error && (error.code || error.status) || 'UNKNOWN');
-  const message = String(error && error.message || 'Supabase request failed').replace(/https?:\/\/[^\s)]+/g, '[database-url]').slice(0, 220);
+  const message = String(error && error.message || 'Turso request failed').replace(/https?:\/\/[^\s)]+/g, '[database-url]').slice(0, 220);
   return message + ' [' + code + ']';
 }
 // Do not write startup defaults to the cloud before the existing cloud state
 // has been loaded. Otherwise a fresh deployment can replace announcements,
 // settings and user data with empty local defaults during boot.
-let supabaseStateReady = !supabase;
-const SUPABASE_STATE_TABLE = 'app_state';
+let tursoStateReady = !tursoClient;
+const TURSO_STATE_TABLE = 'app_state';
 // Remember successful snapshots and in-flight writes per key. Hot request
 // paths sometimes call multiple save helpers with the same state; an identical
 // upsert only creates database churn and never changes app behavior.
-const supabaseLastWrittenSnapshots = new Map();
-const supabasePendingWrites = new Map();
-function queueSupabaseStateWrite(key, value) {
-  if (!supabase) return Promise.resolve(false);
+const tursoLastWrittenSnapshots = new Map();
+const tursoPendingWrites = new Map();
+function queueTursoStateWrite(key, value) {
+  if (!tursoClient) return Promise.resolve(false);
   const snapshot = JSON.parse(JSON.stringify(value));
   const serialized = JSON.stringify(snapshot);
-  const pending = supabasePendingWrites.get(key);
+  const pending = tursoPendingWrites.get(key);
   if (pending && pending.serialized === serialized) return pending.promise;
-  if (!pending && supabaseLastWrittenSnapshots.get(key) === serialized) return Promise.resolve(true);
+  if (!pending && tursoLastWrittenSnapshots.get(key) === serialized) return Promise.resolve(true);
   const record = { serialized, promise: null };
-  const write = supabaseWriteChain.then(async () => {
-    const { error } = await supabase.from(SUPABASE_STATE_TABLE).upsert({ key, value: snapshot, updated_at: new Date().toISOString() }, { onConflict: 'key' });
-    if (error) throw error;
-    supabaseLastWrittenSnapshots.set(key, serialized);
-    return true;
+  const write = tursoWriteChain.then(async () => {
+    const tx = await tursoClient.transaction('write');
+    try {
+      // Every feature owns one app_state key. Never clear/drop the table or
+      // replace the whole database when app code is upgraded.
+      let valueToWrite = snapshot;
+      // Account records are merged by stable ID inside one write transaction.
+      // This prevents two warm server instances registering different users
+      // from overwriting each other's account list.
+      if (key === 'users' && Array.isArray(snapshot)) {
+        const current = await tx.execute({ sql: 'SELECT value FROM app_state WHERE key = ?', args: ['users'] });
+        let existing = [];
+        if (current.rows[0]) {
+          try { const parsed = JSON.parse(String(current.rows[0].value || '[]')); if (Array.isArray(parsed)) existing = parsed; } catch (_) {}
+        }
+        const merged = new Map(existing.filter(u => u && u.id != null).map(u => [String(u.id), u]));
+        for (const user of snapshot) if (user && user.id != null) merged.set(String(user.id), { ...(merged.get(String(user.id)) || {}), ...user });
+        valueToWrite = Array.from(merged.values());
+      }
+      await tx.execute({ sql: 'INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', args: [key, JSON.stringify(valueToWrite), new Date().toISOString()] });
+      await tx.commit();
+      if (key === 'users' && Array.isArray(valueToWrite)) users = valueToWrite;
+      tursoLastWrittenSnapshots.set(key, JSON.stringify(valueToWrite));
+      return true;
+    } catch (error) { try { await tx.rollback(); } catch (_) {} throw error; }
   }).catch(error => {
-    if (supabaseLastWrittenSnapshots.get(key) === serialized) supabaseLastWrittenSnapshots.delete(key);
-    rememberSupabaseError(error);
-    console.error('[Supabase] State save failed (' + key + '):', error.message || error);
+    if (tursoLastWrittenSnapshots.get(key) === serialized) tursoLastWrittenSnapshots.delete(key);
+    rememberTursoError(error);
+    console.error('[Turso] State save failed (' + key + '):', error.message || error);
     return false;
   });
-  supabaseWriteChain = write;
+  tursoWriteChain = write;
   record.promise = write;
-  supabasePendingWrites.set(key, record);
-  write.then(() => { if (supabasePendingWrites.get(key) === record) supabasePendingWrites.delete(key); });
+  tursoPendingWrites.set(key, record);
+  write.then(() => { if (tursoPendingWrites.get(key) === record) tursoPendingWrites.delete(key); });
   return write;
 }
-function persistSupabaseState(key, value) {
+function persistTursoState(key, value) {
   // Until hydration completes, local startup defaults are only a cache and
   // must never overwrite the durable cloud copy.
-  if (!supabase || !supabaseStateReady) return Promise.resolve(false);
-  return queueSupabaseStateWrite(key, value);
+  if (!tursoClient || !tursoStateReady) return Promise.resolve(false);
+  return queueTursoStateWrite(key, value);
 }
-async function hydrateSupabaseState(force = false) {
-  if (!supabase) return;
-  // Each API request used to re-download every shared JSON state blob after only 1.5s.
-  // That includes community messages, private support and social/announcement history.
-  // Keep a short server-side freshness window instead; writes still persist immediately.
-  if (!force && Date.now() - supabaseHydrateAt < 60000) return;
-  if (supabaseHydratePromise) return supabaseHydratePromise;
-  supabaseHydratePromise = (async () => {
+async function hydrateTursoState(force = false) {
+  if (!tursoClient) return;
+  // Read durable state once per warm server instance. Browser caches prevent
+  // repeated announcement payload downloads; this server cache prevents every
+  // API request from re-reading all Turso state. Writes remain key-scoped.
+  if (!force && tursoHydrateAt > 0) return;
+  if (tursoHydratePromise) return tursoHydratePromise;
+  tursoHydratePromise = (async () => {
     const keys = ['users','bots','servers','admin-controls','announcements','ratings','reports','redeem-codes','private-support','v12-social','settings','bot_passwords','payments','community-settings','community-messages','premium_numbers','reacts','auto-react','managebot-settings','hold-numbers','deployment-count','deployment-events','deployment-jobs'];
-    let { data, error } = await supabase.from(SUPABASE_STATE_TABLE).select('key,value').in('key', keys);
-    // Some PostgREST versions reject a large encoded IN filter. Retry with a
-    // plain table read (the shared state table is deliberately small) before
-    // declaring the account store unavailable.
-    if (error) {
-      const retry = await supabase.from(SUPABASE_STATE_TABLE).select('key,value');
-      if (retry.error) { rememberSupabaseError(retry.error); throw retry.error; }
-      data = retry.data;
-      error = null;
-    }
-    rememberSupabaseError(null);
+    await tursoClient.execute({ sql: "CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))" });
+    const placeholders = keys.map(() => '?').join(',');
+    const result = await tursoClient.execute({ sql: 'SELECT key, value FROM app_state WHERE key IN (' + placeholders + ')', args: keys });
+    const data = result.rows.map(row => ({ key: row.key, value: JSON.parse(String(row.value || 'null')) }));
+    rememberTursoError(null);
     const allowedKeys = new Set(keys);
     const state = Object.fromEntries((data || []).filter(row => row && allowedKeys.has(row.key)).map(row => [row.key, row.value]));
-    // First deployment migration: seed Supabase from existing local JSON state only
+    // First deployment migration: seed Turso from existing local JSON state only
     // when a key does not yet exist. Existing cloud data is never overwritten here.
     const seed = { users, bots: botRecords, servers: SERVER_LIST, 'admin-controls': adminControls, announcements, ratings: siteRatings, reports: supportReports, 'redeem-codes': redeemCodes, 'private-support': privateSupport, 'v12-social': (typeof v12Data !== 'undefined' ? v12Data : { posts: [], aiChats: {}, adminChats: {}, gifts: [] }), settings: (typeof botSettings !== 'undefined' ? botSettings : {}), bot_passwords: (typeof botPasswords !== 'undefined' ? botPasswords : {}), payments: (typeof payments !== 'undefined' ? payments : []),
       'community-settings': (typeof communitySettings !== 'undefined' ? communitySettings : {}),
@@ -110,7 +124,7 @@ async function hydrateSupabaseState(force = false) {
       // Never create an empty cloud users row when this host has no local cache.
       // It can hide an existing legacy account store and make recovery harder.
       if (key === 'users' && (!Array.isArray(seed.users) || seed.users.length === 0)) continue;
-      await queueSupabaseStateWrite(key, seed[key]);
+      await queueTursoStateWrite(key, seed[key]);
     }
     if (Array.isArray(state.users)) {
       // A blank cloud row must not erase valid users from the host's existing
@@ -130,9 +144,9 @@ async function hydrateSupabaseState(force = false) {
       } else if (!users.length) {
         users = state.users;
       } else {
-        // Restore the non-empty local copy to Supabase rather than accepting an
+        // Restore the non-empty local copy to Turso rather than accepting an
         // accidental empty users value as the new source of truth.
-        await queueSupabaseStateWrite('users', users);
+        await queueTursoStateWrite('users', users);
       }
     }
     if (state.settings && typeof state.settings === 'object' && typeof botSettings !== 'undefined') botSettings = state.settings;
@@ -154,8 +168,8 @@ async function hydrateSupabaseState(force = false) {
     if (state['deployment-jobs'] && typeof state['deployment-jobs'] === 'object' && !Array.isArray(state['deployment-jobs'])) deploymentJobs = state['deployment-jobs'];
     if (Array.isArray(state.bots)) botRecords = state.bots;
     // From this point on, normal save functions may safely write cloud state.
-    supabaseStateReady = true;
-    supabaseUsersReady = true;
+    tursoStateReady = true;
+    tursoUsersReady = true;
     if (Array.isArray(state['deployment-events'])) {
       const beforeEvents = JSON.stringify(deploymentEvents);
       const mergedEvents = new Map();
@@ -170,7 +184,7 @@ async function hydrateSupabaseState(force = false) {
     const safeDeployCount = Math.max(Number(lifetimeDeploymentCount) || 0, Number.isFinite(cloudDeployCount) ? cloudDeployCount : 0, uniqueBotsSafeCount());
     if (safeDeployCount !== Number(lifetimeDeploymentCount) || !Number.isFinite(cloudDeployCount)) { lifetimeDeploymentCount = safeDeployCount; saveLifetimeDeploymentCount(); }
     if (Array.isArray(state.servers)) {
-      // Supabase may contain an older/partial server registry. Keep its admin
+      // Turso may contain an older/partial server registry. Keep its admin
       // metadata (names, capacity, enabled flags) but merge in every configured
       // engine that is missing, without duplicating URLs.
       const merged = [];
@@ -191,7 +205,7 @@ async function hydrateSupabaseState(force = false) {
       const serversChanged = JSON.stringify(SERVER_LIST) !== JSON.stringify(merged);
       SERVER_LIST = merged;
       refreshServerUrls();
-      // saveJsonFile also persists this key to Supabase. Only call it when the
+      // saveJsonFile also persists this key to Turso. Only call it when the
       // merged registry really changed; the old path wrote the same row twice
       // on every hydration.
       if (serversChanged) saveJsonFile(SERVERS_FILE, SERVER_LIST);
@@ -222,9 +236,9 @@ async function hydrateSupabaseState(force = false) {
       v12Data.adminChats = state['v12-social'].adminChats || {};
       v12Data.gifts = Array.isArray(state['v12-social'].gifts) ? state['v12-social'].gifts : [];
     }
-    supabaseHydrateAt = Date.now();
-  })().catch(error => { rememberSupabaseError(error); throw error; }).finally(() => { supabaseHydratePromise = null; });
-  return supabaseHydratePromise;
+    tursoHydrateAt = Date.now();
+  })().catch(error => { rememberTursoError(error); throw error; }).finally(() => { tursoHydratePromise = null; });
+  return tursoHydratePromise;
 }
 
 const app = express();
@@ -273,7 +287,7 @@ const VERCEL_CONFIG = require('./vercel.config');
 const APP_URL = (process.env.APP_URL || ((process.env.VERCEL || process.env.NETLIFY) ? VERCEL_CONFIG.getVercelAppUrl() : '') || OAUTH_FILE_CONFIG.appUrl || 'https://sonicpro-com.vercel.app').replace(/\/+$/, '');
 const JWT_SECRET = process.env.JWT_SECRET || PAIRING_CONFIG.JWT_SECRET;
 // Vercel functions are read-only except for /tmp. Local JSON is only a cache;
-// Supabase is the shared persistent store when configured.
+// Turso is the shared persistent store when configured.
 const DATA_DIR = process.env.DATA_DIR || ((process.env.VERCEL || process.env.NETLIFY) ? path.join('/tmp', 'king-md-v4-data') : path.join(__dirname, 'data'));
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const BOTS_FILE = path.join(DATA_DIR, 'bots.json');
@@ -347,7 +361,7 @@ function saveServers() {
   saveJsonFile(SERVERS_FILE, SERVER_LIST);
   refreshServerUrls();
   // Keep admin-added server URLs across restarts and server instances.
-  persistSupabaseState('servers', SERVER_LIST).catch(error =>
+  persistTursoState('servers', SERVER_LIST).catch(error =>
     console.error('[Servers] Cloud registry save failed:', error.message || error)
   );
 }
@@ -412,10 +426,10 @@ function saveJsonFile(file, value) {
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file);
-  // Keep the local JSON as a development cache; Supabase is authoritative on Vercel.
-  if (supabase) {
+  // Keep the local JSON as a development cache; Turso is authoritative on Vercel.
+  if (tursoClient) {
     const key = path.basename(file, '.json');
-    persistSupabaseState(key, value);
+    persistTursoState(key, value);
   }
 }
 
@@ -479,7 +493,7 @@ adminControls = {
 function saveAdminControls() {
   saveJsonFile(ADMIN_CONTROLS_FILE, adminControls);
   // Seasonal/session switches must survive refreshes and serverless instances.
-  persistSupabaseState('admin-controls', adminControls);
+  persistTursoState('admin-controls', adminControls);
 }
 function dailyActionAllowed(account, kind) {
   if (isPremiumUser(account)) return { ok:true, used:0, limit:999 };
@@ -520,7 +534,7 @@ if (!Array.isArray(deploymentEvents)) {
 }
 function saveDeploymentEvents() {
   try { fs.writeFileSync(DEPLOY_EVENTS_FILE, JSON.stringify(deploymentEvents, null, 2)); } catch (_) {}
-  if (supabase) persistSupabaseState('deployment-events', deploymentEvents);
+  if (tursoClient) persistTursoState('deployment-events', deploymentEvents);
 }
 function localDeploymentParts(value) {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -531,7 +545,7 @@ function localDeploymentParts(value) {
   for (const part of parts) if (part.type !== 'literal') out[part.type] = part.value;
   return out;
 }
-function saveLifetimeDeploymentCount() { saveJsonFile(DEPLOY_COUNT_FILE, lifetimeDeploymentCount); persistSupabaseState('deployment-count', lifetimeDeploymentCount); }
+function saveLifetimeDeploymentCount() { saveJsonFile(DEPLOY_COUNT_FILE, lifetimeDeploymentCount); persistTursoState('deployment-count', lifetimeDeploymentCount); }
 function recordNewDeployment() {
   lifetimeDeploymentCount = Math.max(0, Number(lifetimeDeploymentCount) || 0) + 1;
   deploymentEvents.push({ at: new Date().toISOString() });
@@ -829,7 +843,7 @@ users.forEach(u => {
 });
 saveJsonFile(USERS_FILE, users);
 
-// Community chat history survives restarts (local JSON cache + Supabase).
+// Community chat history survives restarts (local JSON cache + Turso).
 const COMMUNITY_MESSAGES_FILE = path.join(DATA_DIR, 'community-messages.json');
 let communityMessages = loadJsonFile(COMMUNITY_MESSAGES_FILE, null);
 if (!Array.isArray(communityMessages) || !communityMessages.length) {
@@ -844,7 +858,7 @@ function saveCommunityMessages() {
   const recent = communityMessages.slice(-500);
   try { fs.writeFileSync(COMMUNITY_MESSAGES_FILE, JSON.stringify(recent, null, 2), { mode: 0o600 }); }
   catch (e) { console.error('[Community] Local cache save failed:', e.message || e); }
-  if (supabase) persistSupabaseState('community-messages', recent);
+  if (tursoClient) persistTursoState('community-messages', recent);
 }
 let typingUsers = new Map();
 let onlineUsers = new Map();
@@ -861,7 +875,7 @@ function saveUsers() {
   } catch (error) {
     console.warn('[storage] Local user cache is unavailable:', error.message || error);
   }
-  if (supabase) return (supabaseStateReady || supabaseUsersReady) ? queueSupabaseStateWrite('users', snapshot) : Promise.resolve(false);
+  if (tursoClient) return (tursoStateReady || tursoUsersReady) ? queueTursoStateWrite('users', snapshot) : Promise.resolve(false);
   return usersWriteChain;
 }
 
@@ -900,7 +914,7 @@ function tokenFor(u) {
   const isPremium = isPremiumUser(u);
   // Keep a compact signed profile snapshot in the token. This lets Vercel
   // serverless instances validate the same session even when their local
-  // memory/cache differs. Supabase is the persistent source of truth.
+  // memory/cache differs. Turso is the persistent source of truth.
   const profile = {
     id: u.id, username: u.username || '', email: u.email || '',
     phone: u.phone || '', githubUsername: u.githubUsername || '',
@@ -992,36 +1006,36 @@ function isAdminAccount(u) { return !!(u && (u.isAdmin || isOwner(u.email, u.pho
 // Load shared state before each request so separate Vercel instances see the same data.
 app.use(async (req, res, next) => {
   try {
-    await hydrateSupabaseState();
+    await hydrateTursoState();
     next();
   } catch (error) {
-    console.error('[Supabase] State load failed:', error.message || error);
+    console.error('[Turso] State load failed:', error.message || error);
     // Authentication must not continue against an empty per-instance cache on
     // Vercel: doing so can create duplicate users or reject valid existing users.
     if (/^(?:\/api)?\/auth\/(?:email\/)?(?:register|login|check-email)$/.test(req.path) && (process.env.VERCEL || process.env.NETLIFY)) {
-      return res.status(503).json({ success: false, error: 'Account storage is temporarily unavailable: ' + safeSupabaseErrorText(error) + '. Check SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in Vercel, and run database/app_state.sql in that same Supabase project.', databaseError: safeSupabaseErrorText(error) });
+      return res.status(503).json({ success: false, error: 'Account storage is temporarily unavailable: ' + safeTursoErrorText(error) + '. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel, and run database/turso.sql in that same Turso project.', databaseError: safeTursoErrorText(error) });
     }
     next();
   }
 });
 
 // Do not finish a serverless response while a write triggered by that request
-// is still pending. This keeps Supabase writes alive through Vercel invocation end.
+// is still pending. This keeps Turso writes alive through Vercel invocation end.
 app.use((req, res, next) => {
-  if (supabase) {
+  if (tursoClient) {
     const originalEnd = res.end;
     let ending = false;
     res.end = function (...args) {
       if (ending) return res;
       ending = true;
-      supabaseWriteChain.then(() => originalEnd.apply(res, args), () => originalEnd.apply(res, args));
+      tursoWriteChain.then(() => originalEnd.apply(res, args), () => originalEnd.apply(res, args));
       return res;
     };
   }
   next();
 });
 
-app.get('/api/health', (req, res) => res.json({ success: true, status: 'ok', service: 'SONIC PRO', supabaseConfigured: SUPABASE_CONFIGURED, supabaseConfigSource: SUPABASE_CONFIG_SOURCE, storage: SUPABASE_CONFIGURED ? (supabaseStateReady ? 'supabase-persistent' : 'supabase-loading') : 'local-cache-fallback', persistentStateReady: !!supabaseStateReady, databaseError: lastSupabaseError ? safeSupabaseErrorText(lastSupabaseError) : null }));
+app.get('/api/health', (req, res) => res.json({ success: true, status: 'ok', service: 'SONIC PRO', tursoConfigured: TURSO_CONFIGURED, tursoConfigSource: TURSO_CONFIG_SOURCE, storage: TURSO_CONFIGURED ? (tursoStateReady ? 'turso-persistent' : 'turso-loading') : 'local-cache-fallback', persistentStateReady: !!tursoStateReady, databaseError: lastTursoError ? safeTursoErrorText(lastTursoError) : null }));
 
 // Ratings API used by the in-app rating prompt and Admin > Ratings.
 app.post('/api/rating', (req, res) => {
@@ -1089,7 +1103,7 @@ app.post('/api/admin/announcements', requireUser, requireAnnouncementAdmin, (req
   const b=req.body||{}, type=String(b.type||''), title=String(b.title||'').trim().slice(0,140), body=String(b.body||'').trim().slice(0,5000), version=String(b.version||'').trim().slice(0,40);
   if(!['feature','changelog'].includes(type)) return res.status(400).json({success:false,error:'Choose a valid announcement type.'});
   if(!title) return res.status(400).json({success:false,error:'Add a title first.'});
-  const row={id:crypto.randomUUID(),type,title,body,version,active:true,createdAt:new Date().toISOString()}; announcements.unshift(row); announcements=announcements.slice(0,300); saveJsonFile(ANNOUNCEMENTS_FILE,announcements); res.json({success:true,item:row});
+  const row={id:crypto.randomUUID(),type,title,body,version,active:true,createdAt:new Date().toISOString()}; announcements.unshift(row); saveJsonFile(ANNOUNCEMENTS_FILE,announcements); res.json({success:true,item:row});
 });
 app.post('/api/admin/announcements/:id/toggle', requireUser, requireAnnouncementAdmin, (req,res)=>{
   const row=announcements.find(x=>String(x.id)===String(req.params.id)); if(!row) return res.status(404).json({success:false,error:'Announcement not found.'});
@@ -1451,7 +1465,7 @@ function loadSettings() {
 
 function saveSettingsFile() {
   try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(botSettings, null, 2)); } catch (_) {}
-  if (supabase) persistSupabaseState('settings', botSettings);
+  if (tursoClient) persistTursoState('settings', botSettings);
 }
 
 let botSettings = loadSettings();
@@ -1465,7 +1479,7 @@ function loadBotPass() {
 
 function saveBotPass() {
   try { fs.writeFileSync(BOT_PASS_FILE, JSON.stringify(botPasswords, null, 2)); } catch (_) {}
-  if (supabase) persistSupabaseState('bot_passwords', botPasswords);
+  if (tursoClient) persistTursoState('bot_passwords', botPasswords);
 }
 
 let botPasswords = loadBotPass();
@@ -1614,7 +1628,7 @@ function setDeployJob(job, patch) {
   deployLog(job, patch.step || patch.status || 'updated', patch);
   try { saveDeploymentJobs(); } catch (e) { console.error('[Deploy] job cache save failed:', e.message || e); }
   // Persistence must never block the HTTP response or the bot worker.
-  withTimeout(persistSupabaseState('deployment-jobs', deploymentJobs), DEPLOY_DB_TIMEOUT, 'Deployment database timed out').catch(e => console.error('[Deploy] database:', e.message || e));
+  withTimeout(persistTursoState('deployment-jobs', deploymentJobs), DEPLOY_DB_TIMEOUT, 'Deployment database timed out').catch(e => console.error('[Deploy] database:', e.message || e));
 }
 async function detectActiveDeploySession(number, preferredEngine) {
   const n = normalizePhone(number), engines = [...new Set([preferredEngine, ...ENGINE_URLS].filter(Boolean))];
@@ -1929,8 +1943,8 @@ app.post(['/api/auth/register', '/api/auth/email/register', '/auth/email/registe
       hideBalance: false, hideFollowers: false, hideFollowing: false, hideLikes: false, apiKeys: []
     };
     // Vercel instances are ephemeral. Never report a successful signup unless
-    // the account has been committed to the shared Supabase state store.
-    if ((process.env.VERCEL || process.env.NETLIFY) && !supabase) {
+    // the account has been committed to the shared Turso state store.
+    if ((process.env.VERCEL || process.env.NETLIFY) && !tursoClient) {
       return res.status(503).json({ success: false, error: 'Account storage is not configured. Please contact the site administrator.' });
     }
     users.push(u);
@@ -1939,11 +1953,11 @@ app.post(['/api/auth/register', '/api/auth/email/register', '/auth/email/registe
     try { saved = await saveUsers(); } catch (saveError) {
       console.error('[Auth] User persistence failed:', saveError && (saveError.message || saveError));
     }
-    if ((process.env.VERCEL || process.env.NETLIFY) && (!supabase || saved !== true)) {
+    if ((process.env.VERCEL || process.env.NETLIFY) && (!tursoClient || saved !== true)) {
       users = users.filter(x => x.id !== u.id);
-      return res.status(503).json({ success: false, error: !supabase
+      return res.status(503).json({ success: false, error: !tursoClient
         ? 'Account database is not configured on this deployment. Please contact the administrator.'
-        : ('SONIC PRO could not save your account to Supabase: ' + (lastSupabaseError ? safeSupabaseErrorText(lastSupabaseError) : 'database write was not confirmed') + '. Check that database/app_state.sql was run in the same project and that SUPABASE_SECRET_KEY belongs to that project.') });
+        : ('SONIC PRO could not save your account to Turso: ' + (lastTursoError ? safeTursoErrorText(lastTursoError) : 'database write was not confirmed') + '. Check that database/turso.sql was run in the same project and that TURSO_AUTH_TOKEN belongs to that project.') });
     }
     res.status(201).json({ success: true, token: tokenFor(u), user: publicUser(u), signupBonusCoins: owner ? OWNER_START_COINS : 3 });
   } catch (e) {
@@ -1953,7 +1967,7 @@ app.post(['/api/auth/register', '/api/auth/email/register', '/auth/email/registe
 });
 
 app.post(['/api/auth/login', '/api/auth/email/login', '/auth/email/login'], async (req, res) => {
-  if ((process.env.VERCEL || process.env.NETLIFY) && !supabase) {
+  if ((process.env.VERCEL || process.env.NETLIFY) && !tursoClient) {
     return res.status(503).json({ success: false, error: 'Account storage is not configured on this deployment. Please contact the administrator.' });
   }
   const b = req.body || {};
@@ -2167,7 +2181,7 @@ app.post('/api/onboarding/complete', singleImage('photo'), async (req, res) => {
   try { saved = await saveUsers(); } catch (saveError) {
     console.error('[Auth] OAuth onboarding persistence failed:', saveError && (saveError.message || saveError));
   }
-  if ((process.env.VERCEL || process.env.NETLIFY) && (!supabase || saved !== true)) {
+  if ((process.env.VERCEL || process.env.NETLIFY) && (!tursoClient || saved !== true)) {
     users = users.filter(item => item.id !== u.id);
     return res.status(503).json({ success: false, error: 'KING MD could not save your account to the database. Please try again shortly.' });
   }
@@ -2804,19 +2818,19 @@ function adminDbFileStats() {
   return { totalBytes, files, lastSaveAt: latest ? new Date(latest).toISOString() : null };
 }
 function adminDbConfiguredUri(store) {
-  // Legacy MongoDB cluster management is disabled. Supabase is the sole app database.
+  // Legacy MongoDB cluster management is disabled. Turso is the sole app database.
   return '';
 }
 app.get('/api/admin/db/all', requireUser, adminOnly, (req, res) => {
   const st = adminDbFileStats();
   const savedBots = Array.isArray(botRecords) ? botRecords.length : 0;
   const rows = [{
-    key: 'old', kind: 'main', n: 0, label: SUPABASE_CONFIGURED ? 'Supabase PostgreSQL (persistent)' : 'Supabase not configured',
-    state: SUPABASE_CONFIGURED ? 'ok' : 'warning', connected: SUPABASE_CONFIGURED, bots: savedBots, usedBytes: st.totalBytes,
+    key: 'old', kind: 'main', n: 0, label: TURSO_CONFIGURED ? 'Turso libSQL (persistent)' : 'Turso not configured',
+    state: TURSO_CONFIGURED ? 'ok' : 'warning', connected: TURSO_CONFIGURED, bots: savedBots, usedBytes: st.totalBytes,
     dataBytes: st.totalBytes, percent: Math.min(100, Math.round(st.totalBytes / (512 * 1048576) * 100)),
-    lastSaveAt: st.lastSaveAt, files: st.files, storage: SUPABASE_CONFIGURED ? 'Supabase PostgreSQL + local cache' : 'Local JSON cache only',
-    persistent: SUPABASE_CONFIGURED,
-    notice: SUPABASE_CONFIGURED ? '' : 'Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in Vercel, then run database/app_state.sql.'
+    lastSaveAt: st.lastSaveAt, files: st.files, storage: TURSO_CONFIGURED ? 'Turso libSQL + local cache' : 'Local JSON cache only',
+    persistent: TURSO_CONFIGURED,
+    notice: TURSO_CONFIGURED ? '' : 'Set TURSO_DATABASE_URL, TURSO_AUTH_TOKEN in Vercel, then run database/turso.sql.'
   }];
   let configuredSessions = 0;
   for (let n = 1; n <= 100; n++) {
@@ -2825,23 +2839,23 @@ app.get('/api/admin/db/all', requireUser, adminOnly, (req, res) => {
     configuredSessions++;
     rows.push({ key, kind: 'sessions', n, label: 'Sessions database ' + n,
       state: 'down', connected: false, bots: null, usedBytes: 0, dataBytes: 0,
-      percent: 0, error: 'Legacy MongoDB stores are disabled. Configure Supabase for persistent application data.' });
+      percent: 0, error: 'Legacy MongoDB stores are disabled. Configure Turso for persistent application data.' });
   }
   res.json({ success: true, rows, maxBots: 500, max: 8, nextKey: null,
-    chosen: null, allFull: false, usingMain: true, addHint: 'Supabase configuration',
-    configuredSessions, storageMode: SUPABASE_CONFIGURED ? 'supabase+json-cache' : 'local-json', supabaseConfigured: SUPABASE_CONFIGURED });
+    chosen: null, allFull: false, usingMain: true, addHint: 'Turso configuration',
+    configuredSessions, storageMode: TURSO_CONFIGURED ? 'turso+json-cache' : 'local-json', tursoConfigured: TURSO_CONFIGURED });
 });
 app.get('/api/admin/db/overview', requireUser, adminOnly, async (req, res) => {
   const store = String(req.query.store || 'old').toLowerCase();
   if (store === 'old') {
     const st = adminDbFileStats();
     const capBytes = 512 * 1048576;
-    return res.json({ success: true, configured: SUPABASE_CONFIGURED, connected: SUPABASE_CONFIGURED, name: 'SONIC PRO Supabase store',
+    return res.json({ success: true, configured: TURSO_CONFIGURED, connected: TURSO_CONFIGURED, name: 'SONIC PRO Turso store',
       pingMs: 0, disk: { usedBytes: st.totalBytes, dataBytes: st.totalBytes, capBytes,
         percent: Math.min(100, Math.round(st.totalBytes / capBytes * 100)) },
       bots: { count: Array.isArray(botRecords) ? botRecords.length : 0, lastSaveAt: st.lastSaveAt },
-      databases: [], storage: SUPABASE_CONFIGURED ? 'supabase+json-cache' : 'local-json',
-      supabaseConfigured: SUPABASE_CONFIGURED, files: st.files });
+      databases: [], storage: TURSO_CONFIGURED ? 'turso+json-cache' : 'local-json',
+      tursoConfigured: TURSO_CONFIGURED, files: st.files });
   }
   if (!/^new(?:[2-9]|[1-9][0-9]{1,2})?$/.test(store)) return res.status(400).json({ success: false, error: 'Unknown database store.' });
   const uri = adminDbConfiguredUri(store);
@@ -2877,7 +2891,7 @@ app.get('/api/admin/db/chat', requireUser, adminOnly, (req, res) => {
   const uri = adminDbConfiguredUri('chat');
   if (!uri) return res.json({ success: true, configured: false, connected: false, keepDays: 1 });
   return res.json({ success: true, configured: true, connected: false, name: 'Chat database', keepDays: 2,
-    error: 'Separate chat databases are disabled. Community chat uses Supabase.' });
+    error: 'Separate chat databases are disabled. Community chat uses Turso.' });
 });
 app.get('/api/admin/db/sessions-servers', requireUser, adminOnly, (req, res) => {
   const uri = adminDbConfiguredUri('new');
@@ -2901,7 +2915,7 @@ app.get('/api/admin/db/slim-backups', requireUser, adminOnly, (req, res) => res.
 app.post('/api/admin/db/slim-backups', requireUser, adminOnly, (req, res) => res.status(501).json({ success: false, supported: false, error: 'The connected bot engines do not expose a smaller-backup operation. No servers or backups were changed.' }));
 app.get('/api/admin/db/notify', requireUser, adminOnly, (req, res) => res.json({ success: true, on: !!databaseTools().fullNotifications }));
 app.post('/api/admin/db/notify', requireUser, adminOnly, (req, res) => { databaseTools().fullNotifications = !!(req.body && req.body.on); saveAdminControls(); res.json({ success: true, on: databaseTools().fullNotifications }); });
-app.get('/api/admin/db/bots-off-main', requireUser, adminOnly, (req, res) => res.json({ success: true, on: false, hasSessionsDb: false, mainBots: Array.isArray(botRecords) ? botRecords.length : 0, note: 'This deployment uses the configured persistent Supabase store; separate MongoDB sessions databases are not configured.' }));
+app.get('/api/admin/db/bots-off-main', requireUser, adminOnly, (req, res) => res.json({ success: true, on: false, hasSessionsDb: false, mainBots: Array.isArray(botRecords) ? botRecords.length : 0, note: 'This deployment uses the configured persistent Turso store; separate MongoDB sessions databases are not configured.' }));
 app.post('/api/admin/db/bots-off-main', requireUser, adminOnly, (req, res) => res.status(409).json({ success: false, error: 'A separate sessions database is not configured. No bot data was moved.' }));
 app.get('/api/admin/db/unused', requireUser, adminOnly, (req, res) => res.json({ success: true, docs: 0, bytes: 0, stores: [], supported: true }));
 app.post('/api/admin/db/unused/delete', requireUser, adminOnly, (req, res) => res.json({ success: true, deletedCount: 0, bytes: 0, message: 'No unused backups were found.' }));
@@ -3291,24 +3305,23 @@ app.post('/api/admin/monitoring/purge-dead', requireUser, adminOnly, async (req,
 // Admin-only storage diagnostics: never returns credentials or account contents.
 app.get('/api/admin/storage-status', requireUser, adminOnly, async (req, res) => {
   const result = {
-    supabaseConfigured: SUPABASE_CONFIGURED,
-    configSource: SUPABASE_CONFIG_SOURCE,
-    stateReady: !!supabaseStateReady,
+    tursoConfigured: TURSO_CONFIGURED,
+    configSource: TURSO_CONFIG_SOURCE,
+    stateReady: !!tursoStateReady,
     localUsers: Array.isArray(users) ? users.length : 0,
     appStateAccessible: false,
     cloudUsersPresent: false,
     cloudUsersCount: 0,
     error: null,
-    lastHydrationError: lastSupabaseError
+    lastHydrationError: lastTursoError
   };
-  if (!supabase) {
-    result.error = 'Supabase client is not configured on this server.';
+  if (!tursoClient) {
+    result.error = 'Turso client is not configured on this server.';
     return res.status(503).json({ success: false, ...result });
   }
   try {
-    const { data, error } = await supabase.from(SUPABASE_STATE_TABLE)
-      .select('value').eq('key', 'users').maybeSingle();
-    if (error) throw error;
+    const dbResult = await tursoClient.execute({ sql: 'SELECT value FROM app_state WHERE key = ?', args: ['users'] });
+    const data = dbResult.rows[0] ? { value: JSON.parse(String(dbResult.rows[0].value || 'null')) } : null;
     result.appStateAccessible = true;
     const cloudUsers = Array.isArray(data && data.value) ? data.value
       : (data && data.value && Array.isArray(data.value.users) ? data.value.users : []);
@@ -3316,8 +3329,8 @@ app.get('/api/admin/storage-status', requireUser, adminOnly, async (req, res) =>
     result.cloudUsersCount = cloudUsers.length;
     return res.json({ success: true, ...result });
   } catch (error) {
-    rememberSupabaseError(error);
-    result.error = safeSupabaseErrorText(error);
+    rememberTursoError(error);
+    result.error = safeTursoErrorText(error);
     result.errorHint = String(error.hint || '').slice(0, 180);
     return res.status(503).json({ success: false, ...result });
   }
@@ -3328,42 +3341,41 @@ app.get('/api/admin/users', requireUser, adminOnly, async (req, res) => {
   // Restore from the local cache first, then load the single users state row.
   // The direct row read is a fallback if another app_state key prevents the
   // broader shared-state hydration from completing.
-  if (!users.length && !supabase) {
-    return res.status(503).json({ success: false, error: 'This server has no Supabase connection and its local users.json cache is empty. Configure the Supabase URL and server secret, or restore the users.json backup.' });
+  if (!users.length && !tursoClient) {
+    return res.status(503).json({ success: false, error: 'This server has no Turso connection and its local users.json cache is empty. Configure the Turso URL and server secret, or restore the users.json backup.' });
   }
   if (!users.length) {
     const diskUsers = loadUsers();
     if (diskUsers.length) {
       users = diskUsers;
-      if (supabase && supabaseStateReady) await persistSupabaseState('users', users);
-    } else if (supabase) {
+      if (tursoClient && tursoStateReady) await persistTursoState('users', users);
+    } else if (tursoClient) {
       let primaryError = null;
-      try { await hydrateSupabaseState(true); }
-      catch (error) { primaryError = error; rememberSupabaseError(error); }
+      try { await hydrateTursoState(true); }
+      catch (error) { primaryError = error; rememberTursoError(error); }
       if (!users.length) {
         try {
-          const { data, error } = await supabase.from(SUPABASE_STATE_TABLE)
-            .select('value').eq('key', 'users').maybeSingle();
-          if (error) throw error;
-          supabaseUsersReady = true;
+          const result = await tursoClient.execute({ sql: 'SELECT value FROM app_state WHERE key = ?', args: ['users'] });
+          const data = result.rows[0] ? { value: JSON.parse(String(result.rows[0].value || 'null')) } : null;
+          tursoUsersReady = true;
           const cloudUsers = Array.isArray(data && data.value) ? data.value
             : (data && data.value && Array.isArray(data.value.users) ? data.value.users : null);
           if (cloudUsers && cloudUsers.length) {
             users = cloudUsers;
-            supabaseUsersReady = true;
+            tursoUsersReady = true;
             saveJsonFile(USERS_FILE, users);
-            rememberSupabaseError(null);
+            rememberTursoError(null);
           } else if (!primaryError) {
-            rememberSupabaseError(null);
+            rememberTursoError(null);
           }
         } catch (error) {
-          rememberSupabaseError(error);
-          const detail = safeSupabaseErrorText(error);
+          rememberTursoError(error);
+          const detail = safeTursoErrorText(error);
           return res.status(503).json({
             success: false,
-            error: !SUPABASE_CONFIGURED
-              ? 'Supabase is not configured. Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY, or check the private server-side config.js file.'
-              : 'Supabase could not read public.app_state: ' + detail + '. Confirm that database/app_state.sql has been run in the matching Supabase project.',
+            error: !TURSO_CONFIGURED
+              ? 'Turso is not configured. Set TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, or check the private server-side config.js file.'
+              : 'Turso could not read public.app_state: ' + detail + '. Confirm that database/turso.sql has been run in the matching Turso project.',
             storageCode: String(error.code || error.status || 'UNKNOWN')
           });
         }
@@ -3840,7 +3852,7 @@ function loadPayments() { try { return JSON.parse(fs.readFileSync(PAYMENTS_FILE,
 function savePaymentsList() {
   try { fs.writeFileSync(PAYMENTS_FILE, JSON.stringify(payments, null, 2)); }
   catch (e) { console.error('[Payments] Local cache save failed:', e.message || e); }
-  if (supabase) persistSupabaseState('payments', payments);
+  if (tursoClient) persistTursoState('payments', payments);
 }
 let payments = loadPayments();
 if (!Array.isArray(payments)) payments = [];
@@ -4317,7 +4329,7 @@ function loadReacts() { try { return JSON.parse(fs.readFileSync(REACTS_FILE, 'ut
 function saveReactsList() {
   try { fs.writeFileSync(REACTS_FILE, JSON.stringify(channelReacts, null, 2)); }
   catch (e) { console.error('[Reacts] Local cache save failed:', e.message || e); }
-  if (supabase) persistSupabaseState('reacts', channelReacts);
+  if (tursoClient) persistTursoState('reacts', channelReacts);
 }
 let channelReacts = loadReacts();
 
@@ -4682,7 +4694,7 @@ async function canonicalBotPasswordRoute(req, res) {
   if (!rec && !botPasswords[number]) return res.status(404).json({ success: false, error: 'Bot is not registered in the app yet' });
   const owner = rec ? users.find(u => String(u.id) === String(rec.ownerId)) : null;
   const password = getOrCreateBotPassword(number, owner);
-  await persistSupabaseState('bot_passwords', botPasswords);
+  await persistTursoState('bot_passwords', botPasswords);
   return res.json({ success: true, number, password });
 }
 app.get('/api/bot/password', canonicalBotPasswordRoute);
@@ -4740,7 +4752,7 @@ if (!Array.isArray(v12Data.posts)) v12Data.posts = [];
 if (!v12Data.aiChats || typeof v12Data.aiChats !== 'object') v12Data.aiChats = {};
 if (!v12Data.adminChats || typeof v12Data.adminChats !== 'object') v12Data.adminChats = {};
 if (!Array.isArray(v12Data.gifts)) v12Data.gifts = [];
-function saveV12() { saveJsonFile(V12_FILE, v12Data); if (supabase && supabaseStateReady) persistSupabaseState('v12-social', v12Data); }
+function saveV12() { saveJsonFile(V12_FILE, v12Data); if (tursoClient && tursoStateReady) persistTursoState('v12-social', v12Data); }
 function v12User(u) { return { id:u.id, username:u.username || u.name || 'User', name:u.name || u.username || 'User', avatar:u.avatar || u.photo || '', isAdmin:isAdminAccount(u), isModerator:!!u.isModerator, isVerified:!!(u.isVerified || isAdminAccount(u)), isPremium:isPremiumUser(u) }; }
 
 function giftCoinHistory(user, what, amount, detail, id) {
@@ -5137,7 +5149,7 @@ app.post('/api/v12/announcements', requireUser, requireAnnouncementAdmin, (req,r
   if(!text && !photo) return res.status(400).json({success:false,error:'Add announcement text or a photo.'});
   if(photo && (photo.length>4_000_000 || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(photo))) return res.status(400).json({success:false,error:'Use an image smaller than 3 MB.'});
   const p={id:crypto.randomUUID(),authorId:req.account.id,text,photo:photo||'',createdAt:new Date().toISOString(),editedAt:null,likes:[],reposts:[],comments:[],views:0};
-  v12Data.posts.unshift(p); v12Data.posts=v12Data.posts.slice(0,300); saveV12();
+  v12Data.posts.unshift(p); saveV12();
   res.json({success:true,post:v12PostView(p,req.account)});
 });
 app.put('/api/v12/announcements/:id', requireUser, requireAnnouncementAdmin, (req,res) => {
@@ -5317,7 +5329,7 @@ function annUiView(p, me) {
   const author = findAnnouncementAuthor(p) || { username: (p && (p.authorUsername || (p.author && p.author.username) || (p.authorSnapshot && p.authorSnapshot.username))) || 'KING MD', avatar: '/logo.png' };
   const likes = Array.isArray(p.likes) ? p.likes : [], reposts = Array.isArray(p.reposts) ? p.reposts : [];
   const comments = Array.isArray(p.comments) ? p.comments : [];
-  return { id: p.id, version: Number(p.version || 1), updatedAt: p.updatedAt || p.editedAt || p.createdAt, text: p.text || '', image: (p.photoUrl || (p.photo && /^https?:\/\//i.test(p.photo) ? p.photo : '')) || '', imgW: p.imgW || 0, imgH: p.imgH || 0,
+  return { id: p.id, version: Number(p.version || 1), updatedAt: p.updatedAt || p.editedAt || p.createdAt, text: p.text || '', image: (p.photoUrl || (p.photo && /^(?:https?:\/\/|data:image\/)/i.test(p.photo) ? p.photo : '')) || '', imgW: p.imgW || 0, imgH: p.imgH || 0,
     by: { username: author.username || author.name || 'KING MD', photo: author.photo || author.avatar || '/logo.png', isAdmin: !!(author && isAdminAccount(author)) },
     createdAt: p.createdAt, editedAt: p.editedAt || null, pinned: !!p.pinned,
     likes: likes.length, liked: !!(me && likes.includes(me.id)), reposts: reposts.length,
@@ -5348,69 +5360,27 @@ app.get('/api/ann/posts', async (req, res) => {
   const me = currentUser(req), before = String(req.query.before || '');
   const active = v12Data.posts.filter(p => !p.deletedAt);
   const latest = active[0] || null;
-  const sinceId = String(req.query.sinceId || ''), sinceVersion = Number(req.query.sinceVersion || 0);
+  const sinceId = String(req.query.sinceId || ''), sinceVersion = Number(req.query.sinceVersion || 0), sinceCheckedAt = Number(req.query.sinceCheckedAt || 0);
+  const editedPosts = sinceCheckedAt ? active.filter(p => (Date.parse(p.editedAt || '') || 0) > sinceCheckedAt).map(p => annUiView(p, me)) : [];
   if (!before && sinceId && latest && sinceId === String(latest.id) && sinceVersion === Number(latest.version || 1)) {
-    return res.json({ success: true, changed: false, canPost: annCanPost(me), posts: [], more: active.length > 20, latestId: latest.id, latestVersion: Number(latest.version || 1) });
+    return res.json({ success: true, changed: false, canPost: annCanPost(me), posts: [], editedPosts, deletedIds: v12Data.posts.filter(p => p.deletedAt).map(p => String(p.id)), more: active.length > 20, latestId: latest.id, latestVersion: Number(latest.version || 1) });
   }
   let rows = active;
   if (before) { const at = rows.findIndex(p => p.id === before); if (at >= 0) rows = rows.slice(at + 1); }
   else if (sinceId && latest) { const oldAt = active.findIndex(p => String(p.id) === sinceId); if (oldAt > 0) rows = active.slice(0, oldAt); else if (oldAt === 0 && sinceVersion !== Number(latest.version || 1)) rows = active.slice(0, 1); }
   const page = rows.slice(0, 20);
-  // Migrate legacy inline images once. After migration only a Storage URL leaves the server.
-  if (supabase) {
-    for (const post of page) {
-      if (post.photo && /^data:image\//i.test(post.photo) && !post.photoUrl) {
-        try {
-          const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(post.photo);
-          if (match) {
-            const mime = match[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg');
-            const bytes = Buffer.from(match[2], 'base64'), key = 'posts/' + post.id + '.' + ext;
-            await ensureAnnouncementMediaBucket();
-            const up = await supabase.storage.from('announcement-media').upload(key, bytes, { contentType: mime, upsert: true, cacheControl: '31536000' });
-            if (!up.error) { post.photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; post.photo = ''; post.version = Number(post.version || 1) + 1; post.updatedAt = new Date().toISOString(); saveV12(); }
-          }
-        } catch (e) { console.warn('[Announcements] legacy image migration failed:', e.message || e); }
-      }
-    }
-  }
-  res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
-  res.json({ success: true, changed: true, canPost: annCanPost(me), posts: page.map(p => annUiView(p, me)), more: rows.length > page.length, latestId: latest && latest.id || null, latestVersion: latest ? Number(latest.version || 1) : 0 });
+  res.json({ success: true, changed: true, canPost: annCanPost(me), posts: page.map(p => annUiView(p, me)), editedPosts, deletedIds: v12Data.posts.filter(p => p.deletedAt).map(p => String(p.id)), more: rows.length > page.length, latestId: latest && latest.id || null, latestVersion: latest ? Number(latest.version || 1) : 0 });
 });
-let announcementBucketReady = false;
-let announcementBucketPromise = null;
-async function ensureAnnouncementMediaBucket() {
-  if (!supabase) throw new Error('Supabase server key is not configured.');
-  if (announcementBucketReady) return true;
-  if (announcementBucketPromise) return announcementBucketPromise;
-  announcementBucketPromise = (async () => {
-    const listed = await supabase.storage.listBuckets();
-    if (listed.error) throw listed.error;
-    const exists = (listed.data || []).some(bucket => bucket && bucket.name === 'announcement-media');
-    if (!exists) {
-      const created = await supabase.storage.createBucket('announcement-media', { public: true, fileSizeLimit: '5MB', allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] });
-      // A concurrent request may have created it after listBuckets().
-      if (created.error && !/already exists|duplicate|409/i.test(String(created.error.message || created.error))) throw created.error;
-    }
-    announcementBucketReady = true;
-    return true;
-  })().finally(() => { announcementBucketPromise = null; });
-  return announcementBucketPromise;
-}
-
 app.post('/api/admin/ann', requireUser, requireAnnouncementAdmin, async (req, res) => {
   const b = req.body || {}, text = String(b.text || '').trim().slice(0, 4000), image = String(b.image || '');
   if (!text && !image) return res.status(400).json({ success: false, error: 'Write an announcement or add a picture.' });
-  if (image && (image.length > 4_000_000 || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(image)))
+  if (image && (image.length > 3_000_000 || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(image)))
     return res.status(400).json({ success: false, error: 'Use an image smaller than 3 MB.' });
   const id = crypto.randomUUID();
-  let photoUrl = '';
-  if (image) {
-    if (!supabase) return res.status(503).json({ success: false, error: 'Announcement images require the Supabase announcement-media Storage bucket.' });
-    try { const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(image); if (!m) throw new Error('Invalid image data'); const mime = m[1].toLowerCase(), ext = mime.split('/')[1].replace('jpeg','jpg'), key = 'posts/' + id + '.' + ext; await ensureAnnouncementMediaBucket(); const up = await supabase.storage.from('announcement-media').upload(key, Buffer.from(m[2], 'base64'), { contentType: mime, upsert: true, cacheControl: '31536000' }); if (up.error) throw up.error; photoUrl = supabase.storage.from('announcement-media').getPublicUrl(key).data.publicUrl; } catch (e) { return res.status(502).json({ success: false, error: 'Could not upload announcement image to Supabase Storage: ' + String(e.message || e).slice(0,160) }); }
-  }
-  const p = { id, version: 1, updatedAt: new Date().toISOString(), authorId: String(req.account.id), authorEmail: String(req.account.email || '').toLowerCase(), authorUsername: req.account.username || req.account.name || '', authorSnapshot: { id: String(req.account.id), email: String(req.account.email || '').toLowerCase(), username: req.account.username || req.account.name || 'KING MD' }, text, photo: '', photoUrl, imgW: Number(b.imgW)||0, imgH: Number(b.imgH)||0,
+  const photoUrl = '';
+  const p = { id, version: 1, updatedAt: new Date().toISOString(), authorId: String(req.account.id), authorEmail: String(req.account.email || '').toLowerCase(), authorUsername: req.account.username || req.account.name || '', authorSnapshot: { id: String(req.account.id), email: String(req.account.email || '').toLowerCase(), username: req.account.username || req.account.name || 'KING MD' }, text, photo: image || '', photoUrl, imgW: Number(b.imgW)||0, imgH: Number(b.imgH)||0,
     commentsOn: b.commentsOn !== false, createdAt: new Date().toISOString(), editedAt: null, likes: [], reposts: [], comments: [], views: 0 };
-  v12Data.posts.unshift(p); v12Data.posts = v12Data.posts.slice(0, 300); saveV12();
+  v12Data.posts.unshift(p); saveV12();
   res.status(201).json({ success: true, post: annUiView(p, req.account) });
 });
 app.put('/api/admin/ann/:id', requireUser, requireAnnouncementAdmin, (req, res) => {
@@ -5726,8 +5696,8 @@ if (require.main === module) {
     console.log('[Config] Premium: ' + PREMIUM_SYMBOL + PREMIUM_PRICE + '/month, ' + PREMIUM_MAX_MONTHS + ' months max · coins ' + PREMIUM_SYMBOL + COIN_RATE + ' each');
     console.log('[Config] Owner: ' + (APP_CONFIG.OWNER_PHONES || []).join(', ') + ' · owner coins ' + APP_CONFIG.ADMIN_START_COINS);
     console.log('[Config] AI: ' + (aiConfigured() ? 'live model ' + String((APP_CONFIG.AI || {}).model || '') : 'FAQ answers (add AI.apiKey in config.js for the live model)'));
-    if (SUPABASE_CONFIGURED) console.log('[Config] Supabase: connected (' + SUPABASE_CONFIG_SOURCE + ')');
-    else console.log('[Config] Supabase: not connected — set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in Vercel (then redeploy). Data is kept in ' + DATA_DIR + ' meanwhile.');
+    if (TURSO_CONFIGURED) console.log('[Config] Turso: connected (' + TURSO_CONFIG_SOURCE + ')');
+    else console.log('[Config] Turso: not connected — set TURSO_DATABASE_URL, TURSO_AUTH_TOKEN in Vercel (then redeploy). Data is kept in ' + DATA_DIR + ' meanwhile.');
   });
 }
 module.exports = app;
