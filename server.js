@@ -362,6 +362,53 @@ function getRotatedPairingServers() {
   pairingRotationCursor = (pairingRotationCursor + 1) % available.length;
   return available.slice(start).concat(available.slice(0, start));
 }
+
+// Select servers by live utilization first, then rotate ties. This prevents a
+// serverless Vercel instance (whose in-memory cursor can reset per request)
+// from repeatedly choosing the same first healthy server.
+async function getLoadBalancedPairingServers() {
+  const rotated = getRotatedPairingServers();
+  if (rotated.length < 2) return rotated;
+  const stats = await Promise.all(rotated.map(async (url, order) => {
+    const entry = SERVER_LIST.find(x => String(x.url || '').replace(/\/+$/, '') === url);
+    const capacity = Math.max(1, Number(entry && entry.capacity) || Number(process.env.SLOTS_PER_SERVER) || 25);
+    try {
+      const count = await fetchFromEngine(url, '/api/count', { _timeoutMs: 3500 });
+      const used = serverBotCount(count);
+      const full = used >= capacity;
+      if (full) notifyAdminServerFull(url, 'Server ' + (SERVER_LIST.findIndex(x => String(x.url || '').replace(/\/+$/, '') === url) + 1) + ' is at capacity.');
+      return { url, order, capacity, used, healthy: true, full };
+    } catch (_) {
+      // A server that cannot be checked is kept as a failover candidate, but
+      // placed after servers whose live capacity has been confirmed.
+      return { url, order, capacity, used: 0, healthy: false, full: false };
+    }
+  }));
+  return stats.sort((a, b) => {
+    if (a.full !== b.full) return a.full ? 1 : -1;
+    if (a.healthy !== b.healthy) return a.healthy ? -1 : 1;
+    const loadA = a.used / a.capacity, loadB = b.used / b.capacity;
+    return (loadA - loadB) || (a.order - b.order);
+  }).map(x => x.url);
+}
+const serverFullNoticeAt = new Map();
+function notifyAdminServerFull(serverUrl, detail) {
+  const now = Date.now(), key = String(serverUrl || 'fleet');
+  if (now - (serverFullNoticeAt.get(key) || 0) < 10 * 60 * 1000) return;
+  serverFullNoticeAt.set(key, now);
+  const owner = (users || []).find(u => typeof isOwner === 'function' && isOwner(u.email, u.phone, u.githubUsername));
+  if (owner) {
+    addUserNotification(owner, 'broadcast', 'Bot server capacity reached',
+      (detail || 'A bot server reported that its deployment slots are full.') + ' Add capacity or enable another server.',
+      { serverUrl: key, type: 'server-capacity' });
+    saveUsers();
+  }
+}
+function isServerCapacityError(status, data) {
+  const code = String(data && (data.code || data.errorCode || '') || '').toLowerCase();
+  const message = String(data && (data.error || data.message || '') || '').toLowerCase();
+  return status === 409 || /slot|capacity|server.?full|no.?space|over.?limit/.test(code + ' ' + message);
+}
 function saveServers() {
   saveJsonFile(SERVERS_FILE, SERVER_LIST);
   refreshServerUrls();
@@ -1809,12 +1856,14 @@ app.post('/request-pairing', async (req, res) => {
     // Start at a rotating server instead of always sending every first
     // request to Server 1. If a server is sleeping, full, or unreachable,
     // continue to the next server in the rotated list.
-    const orderedEngines = getRotatedPairingServers();
+    const orderedEngines = await getLoadBalancedPairingServers();
 
     let upstream = null;
     let data = null;
     let usedEngine = orderedEngines[0];
     let lastError = null;
+    let sawCapacityFailure = false;
+    let sawOtherFailure = false;
 
     for (const base of orderedEngines) {
       try {
@@ -1837,18 +1886,37 @@ app.post('/request-pairing', async (req, res) => {
           lastError = 'A bot server did not return a valid WhatsApp pairing code.';
           continue;
         }
-        lastError = j.error || ('Server ' + (SERVER_LIST.findIndex(x => x.url === base) + 1) + ' could not generate code');
-        // A 429 can mean this server is full or rate-limited; try the next
-        // server. A 400 is a request validation error and will not improve on retry.
-        if (r.status === 400) { upstream = r; data = j; break; }
+        if (isServerCapacityError(r.status, j)) {
+          sawCapacityFailure = true;
+          notifyAdminServerFull(base, 'Server ' + (SERVER_LIST.findIndex(x => x.url === base) + 1) + ' is full.');
+        } else if (r.status !== 429) {
+          sawOtherFailure = true;
+        }
+        // Never expose internal provider messages such as "rate-overlimit".
+        // A rate limit or capacity response on one server must not stop fleet
+        // failover. Only a genuine user-input validation error is terminal.
+        lastError = isServerCapacityError(r.status, j) ? 'FULL' :
+          (r.status === 429 ? 'UNAVAILABLE' : (j.error || 'UNAVAILABLE'));
+        // The phone and request were already validated by this app. An
+        // upstream 400 is therefore a bot-server failure, not a useful
+        // end-user validation message; continue to the next server.
       } catch (e) {
+        sawOtherFailure = true;
         lastError = e.message || 'Bot server pairing request failed';
         // A timeout on one server must not prevent the other servers from
         // receiving this request.
       }
     }
 
-    if (!upstream || !data) return res.status(502).json({ success: false, error: lastError || 'Bot server is offline.' });
+    if (!upstream || !data) {
+      const onlyCapacity = sawCapacityFailure && !sawOtherFailure && lastError === 'FULL';
+      return res.status(onlyCapacity ? 503 : 503).json({
+        success: false,
+        code: onlyCapacity ? 'SERVERS_FULL' : 'SERVERS_UNAVAILABLE',
+        error: onlyCapacity ? 'All available bot server slots are full. The admin has been notified.' :
+          'Bot servers are temporarily unavailable. Please try again shortly.'
+      });
+    }
 
     if (upstream.status === 409 && data.code === 'ALREADY_CONNECTED') {
       const botPassword = getOrCreateBotPassword(phoneNumber, account);
@@ -3153,7 +3221,14 @@ app.post('/api/admin/pair', requireUser, adminOnly, async (req, res) => {
     const data = await fetchFromEngine(server.url, '/api/pair', { method:'POST', body: JSON.stringify({ phoneNumber }), _timeoutMs:65000 });
     return res.json({ success:true, pairingCode:data.pairingCode || data.code || '', server:server.name, serverId:server.id });
   } catch (error) {
-    return res.status(error.status || 502).json({success:false,error:'Pairing failed on '+server.name+': '+String(error.message || error).slice(0,180)});
+    const capacityFailure = isServerCapacityError(error.status, error.data || { error: error.message });
+    if (capacityFailure) notifyAdminServerFull(server.url, server.name + ' is full.');
+    return res.status(capacityFailure ? 503 : 502).json({
+      success: false,
+      code: capacityFailure ? 'SERVERS_FULL' : 'SERVERS_UNAVAILABLE',
+      error: capacityFailure ? 'This server is full. The admin has been notified.' :
+        'This bot server is temporarily unavailable. Please try another server.'
+    });
   }
 });
 
@@ -3567,6 +3642,17 @@ app.post('/api/spaces/buy', requireUser, (req, res) => {
   req.account.botSpaces = Math.max(3, Number(req.account.botSpaces || (isPremiumUser(req.account) ? PREMIUM_SLOTS : FREE_SLOTS))) + 1;
   saveUsers();
   res.json({ success: true, coinsLeft: req.account.coins, botSpaces: req.account.botSpaces });
+});
+
+app.post('/api/servers-full/report', (req, res) => {
+  const owner = users.find(u => isOwner(u.email, u.phone, u.githubUsername));
+  if (owner) {
+    addUserNotification(owner, 'broadcast', 'Bot server capacity report',
+      'A user reported that all bot servers are full or unavailable. Please check the Server Fleet and add capacity.',
+      { type: 'server-capacity-report', at: new Date().toISOString() });
+    saveUsers();
+  }
+  return res.json({ success: true });
 });
 
 app.post('/api/db-full/report', requireUser, (req, res) => {
