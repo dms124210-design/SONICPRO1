@@ -1725,8 +1725,10 @@ async function runDeployJob(job) {
       setDeployJob(job, { status: 'running', step: 'checking_server', retryCount: index,
         message: `Trying bot server ${index + 1} of ${ordered.length}...`, engine });
       try {
-        // Health check once, then one pairing request maximum for this server.
-        await withTimeout(fetchFromEngine(engine, '/health', { _timeoutMs: 5000 }), 5500, 'Health check timed out');
+        // Do not require a separate /health endpoint before pairing. Some
+        // healthy registered engines expose /api/count or /api/status but do
+        // not implement /health; the old gate silently skipped those servers.
+        // The actual /api/pair request is the authoritative availability check.
         setDeployJob(job, { step: 'pairing', message: `Requesting a pair code from server ${index + 1}...` });
         const data = await withTimeout(fetchFromEngine(engine, '/api/pair', {
           method: 'POST', body: JSON.stringify({ phoneNumber: job.number }), _timeoutMs: DEPLOY_PAIR_TIMEOUT
@@ -1754,9 +1756,14 @@ async function runDeployJob(job) {
     }
 
     const full = e => {
-      const code = String(e && e.code || '').toUpperCase();
-      return ['SLOTS_FULL', 'SERVER_FULL', 'CAPACITY_FULL'].includes(code) ||
-        /server(?:'s)? slots? (?:are )?full|no free slots|capacity full|maximum sessions reached/i.test(String(e && e.message || ''));
+      // fetchFromEngine stores upstream JSON under .data. Read the structured
+      // engine error as well as the thrown message; otherwise real capacity
+      // responses can be misclassified as generic failures.
+      const payload = e && e.data && typeof e.data === 'object' ? e.data : {};
+      const code = String((e && e.code) || payload.code || payload.errorCode || '').toUpperCase();
+      const message = String((e && e.message) || payload.error || payload.message || '');
+      return ['SLOTS_FULL', 'SERVER_FULL', 'CAPACITY_FULL', 'SERVERS_FULL'].includes(code) ||
+        /server(?:'s)? slots? (?:are )?full|no free slots|capacity full|maximum sessions reached|all server slots are full/i.test(message);
     };
     const allFull = failures.length === ordered.length && failures.every(full);
     const rateLimited = failures.some(e => Number(e && e.status) === 429 ||
