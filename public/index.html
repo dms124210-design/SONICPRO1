@@ -13796,10 +13796,14 @@ const A = {
   // annInit()
   //==========================================
   annInit(jump) {
-    this._ann = { posts: [], more: false, canPost: false, jump: jump || '', busy: false };
+    const cacheKey = 'sonicpro_ann_feed_v2';
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(cacheKey) || 'null'); } catch (_) {}
+    this._ann = { posts: cached && Array.isArray(cached.posts) ? cached.posts : [], more: !!(cached && cached.more), canPost: false, jump: jump || '', busy: false, latestId: cached && cached.latestId || '', latestVersion: Number(cached && cached.latestVersion || 0), savedAt: Number(cached && cached.savedAt || 0), cacheKey };
     const vb = document.getElementById('annVb'); if (vb && !vb.innerHTML) vb.innerHTML = this._vBadge ? this._vBadge(16) : '';
     const feed = document.getElementById('annFeed'); if (!feed) return;
-    feed.innerHTML = '<div class="sk" style="height:150px;border-radius:18px;margin-bottom:.8rem"></div><div class="sk" style="height:150px;border-radius:18px"></div>';
+    if (this._ann.posts.length) this.annPaint();
+    else feed.innerHTML = '<div class="sk" style="height:150px;border-radius:18px;margin-bottom:.8rem"></div><div class="sk" style="height:150px;border-radius:18px"></div>';
     this.annLoad(true);
     // gifts: the Daily ranking bar, then any gifts on announcements this viewer has not watched yet (once per account / device)
     if (window.EHGift) { setTimeout(() => EHGift.annLive(() => this.currentPage === 'announcements' && !document.hidden, () => !document.querySelector('#annFeed .sk')), 900); }
@@ -13826,16 +13830,42 @@ const A = {
   //==========================================
   async annLoad(fresh) {
     const S = this._ann || (this._ann = { posts: [], more: false, canPost: false, jump: '' }); if (S.busy) return; S.busy = true;
-    const last = !fresh && S.posts.length ? S.posts[S.posts.length - 1].id : '';
+    const older = !fresh && S.posts.length > 0;
+    const last = older ? S.posts[S.posts.length - 1].id : '';
+    const cachedAt = Number(S.savedAt || 0);
+    const params = older ? '?before=' + encodeURIComponent(last) : (S.latestId ? '?sinceId=' + encodeURIComponent(S.latestId) + '&sinceVersion=' + encodeURIComponent(S.latestVersion || 0) + '&sinceCheckedAt=' + encodeURIComponent(cachedAt) : '');
     try {
-      const d = await (await fetch('/api/ann/posts' + (last ? '?before=' + last : ''), { headers: this._annHdr(), cache: 'no-store' })).json();
+      const d = await (await fetch('/api/ann/posts' + params, { headers: this._annHdr(), cache: 'no-store' })).json();
       if (!d.success) throw 0;
-      S.canPost = !!d.canPost; S.more = !!d.more;
-      S.posts = fresh ? d.posts : S.posts.concat(d.posts.filter(p => !S.posts.some(q => q.id === p.id)));
+      S.canPost = !!d.canPost;
+      if (Array.isArray(d.deletedIds) && d.deletedIds.length) { const gone = new Set(d.deletedIds.map(String)); S.posts = S.posts.filter(p => !gone.has(String(p.id))); }
+      if (Array.isArray(d.editedPosts) && d.editedPosts.length) { const byId = new Map(S.posts.map(p => [String(p.id), p])); d.editedPosts.forEach(p => byId.set(String(p.id), p)); S.posts = Array.from(byId.values()).sort((a,b) => (Date.parse(b.createdAt)||0) - (Date.parse(a.createdAt)||0)); }
+      if (older) {
+        S.more = !!d.more;
+        S.posts = S.posts.concat((d.posts || []).filter(p => !S.posts.some(q => q.id === p.id)));
+      } else if (d.changed === false) {
+        // Cached feed is current: do not download post bodies or image data again.
+        S.more = !!d.more;
+      } else {
+        const incoming = Array.isArray(d.posts) ? d.posts : [];
+        if (fresh && !S.posts.length) S.posts = incoming;
+        else if (fresh && S.latestId) {
+          // Server returns only posts newer than the cached latest post (or the
+          // changed latest post), so retain every older cached announcement.
+          const byId = new Map(S.posts.map(p => [String(p.id), p]));
+          incoming.forEach(p => byId.set(String(p.id), p));
+          S.posts = Array.from(byId.values()).sort((a,b) => (Date.parse(b.createdAt)||0) - (Date.parse(a.createdAt)||0));
+        } else S.posts = incoming;
+        S.more = !!d.more;
+      }
+      S.latestId = d.latestId || S.latestId || '';
+      S.latestVersion = Number(d.latestVersion || S.latestVersion || 0);
+      S.savedAt = Date.now();
+      try { localStorage.setItem(S.cacheKey || 'sonicpro_ann_feed_v2', JSON.stringify({ posts: S.posts, more: S.more, latestId: S.latestId, latestVersion: S.latestVersion, savedAt: S.savedAt })); } catch (_) {}
       if (fresh) this._annCompose();
       this.annPaint();
       if (fresh) this.annSeen();
-    } catch (_) { if (fresh) document.getElementById('annFeed').innerHTML = '<div class="card" style="text-align:center;color:var(--t2)">Could not load the announcements. Check your connection and try again.</div>'; }
+    } catch (_) { if (fresh && !S.posts.length) document.getElementById('annFeed').innerHTML = '<div class="card" style="text-align:center;color:var(--t2)">Could not load the announcements. Check your connection and try again.</div>'; }
     S.busy = false;
   },
   //==========================================
@@ -14049,7 +14079,7 @@ const A = {
     try {
       const d = await (await fetch('/api/admin/ann', { method: 'POST', headers: { 'Content-Type': 'application/json', ...this._annHdr() }, body: JSON.stringify({ text: t, image: pic ? pic.d : null, imgW: pic ? pic.w : 0, imgH: pic ? pic.h : 0, commentsOn: document.getElementById('annCm').checked }) })).json();
       if (!d.success) throw new Error(d.error || 'Could not post');
-      this.toast('Posted — everyone sees +1', 'ok'); this._ann.posts.unshift(d.post); this._annCompose(); this.annPaint();
+      this.toast('Posted — everyone sees +1', 'ok'); this._ann.posts.unshift(d.post); this._ann.latestId = d.post.id; this._ann.latestVersion = Number(d.post.version || 1); try { localStorage.setItem(this._ann.cacheKey || 'sonicpro_ann_feed_v2', JSON.stringify({ posts:this._ann.posts, more:this._ann.more, latestId:this._ann.latestId, latestVersion:this._ann.latestVersion, savedAt:Date.now() })); } catch (_) {} this._annCompose(); this.annPaint();
     } catch (er) { this.toast(er.message || 'Could not post', 'er'); btn.disabled = false; }
   },
   //==========================================
